@@ -18,6 +18,8 @@ export interface Database {
           avatar_url: string | null;
           interests: string[];
           onboarding_completed: boolean;
+          followers_count: number;
+          following_count: number;
           created_at: string;
           updated_at: string;
         };
@@ -29,6 +31,8 @@ export interface Database {
           avatar_url?: string | null;
           interests?: string[];
           onboarding_completed?: boolean;
+          followers_count?: number;
+          following_count?: number;
           created_at?: string;
           updated_at?: string;
         };
@@ -40,6 +44,8 @@ export interface Database {
           avatar_url?: string | null;
           interests?: string[];
           onboarding_completed?: boolean;
+          followers_count?: number;
+          following_count?: number;
           created_at?: string;
           updated_at?: string;
         };
