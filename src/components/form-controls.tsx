@@ -99,6 +99,7 @@ export interface FormFieldProps {
   error?: string;
   required?: boolean;
   className?: string;
+  labelClassName?: string;
   children: ReactNode;
 }
 
@@ -109,13 +110,17 @@ export function FormField({
   error,
   required = false,
   className,
+  labelClassName,
   children,
 }: FormFieldProps) {
   return (
     <div className={cn("grid gap-2", className)}>
       <label
         htmlFor={id}
-        className="text-sm font-semibold tracking-tight text-foreground"
+        className={cn(
+          "text-sm font-semibold tracking-tight text-foreground",
+          labelClassName
+        )}
       >
         {label}
         {required && (
@@ -199,6 +204,8 @@ export interface TextAreaProps
   hint?: string;
   error?: string;
   containerClassName?: string;
+  compact?: boolean;
+  visuallyHiddenLabel?: boolean;
 }
 
 export function TextArea({
@@ -209,6 +216,8 @@ export function TextArea({
   className,
   required = false,
   rows = 4,
+  compact = false,
+  visuallyHiddenLabel = false,
   ...props
 }: TextAreaProps) {
   const id = useId();
@@ -221,7 +230,11 @@ export function TextArea({
       hint={hint}
       error={error}
       required={required}
-      className={containerClassName}
+      className={cn(
+        compact && "gap-0",
+        containerClassName
+      )}
+      labelClassName={visuallyHiddenLabel ? "sr-only" : undefined}
     >
       <textarea
         id={id}
@@ -231,7 +244,9 @@ export function TextArea({
         aria-describedby={describedBy}
         className={cn(
           controlClasses,
-          "min-h-28 resize-y leading-relaxed",
+          compact
+            ? "min-h-12 max-h-36 resize-none overflow-y-auto border-0 bg-transparent px-2 py-3 leading-6 shadow-none hover:border-transparent focus-visible:border-transparent focus-visible:ring-0"
+            : "min-h-28 resize-y leading-relaxed",
           error && controlErrorClasses,
           className
         )}
