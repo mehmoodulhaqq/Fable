@@ -8,7 +8,44 @@ export type Json =
 
 export interface Database {
   public: {
-    Tables: Record<string, never>;
+    Tables: {
+      profiles: {
+        Row: {
+          id: string;
+          display_name: string;
+          username: string | null;
+          description: string | null;
+          avatar_url: string | null;
+          interests: string[];
+          onboarding_completed: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          display_name?: string;
+          username?: string | null;
+          description?: string | null;
+          avatar_url?: string | null;
+          interests?: string[];
+          onboarding_completed?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          display_name?: string;
+          username?: string | null;
+          description?: string | null;
+          avatar_url?: string | null;
+          interests?: string[];
+          onboarding_completed?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+    };
     Views: Record<string, never>;
     Functions: Record<string, never>;
     Enums: Record<string, never>;
