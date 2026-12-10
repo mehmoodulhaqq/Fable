@@ -1,3 +1,4 @@
+
 "use client";
 
 import {
@@ -29,13 +30,12 @@ export function Dialog({
 }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingId = useId();
+  const descriptionId = useId();
 
   useEffect(() => {
     const dialog = dialogRef.current;
 
-    if (!dialog) {
-      return;
-    }
+    if (!dialog) return;
 
     if (open && !dialog.open) {
       dialog.showModal();
@@ -54,34 +54,51 @@ export function Dialog({
     <dialog
       ref={dialogRef}
       aria-labelledby={headingId}
+      aria-describedby={description ? descriptionId : undefined}
       onClose={() => onOpenChange(false)}
       onClick={handleBackdropClick}
-      className="fixed inset-0 m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-sm animate-scale-in overflow-y-auto rounded-2xl border border-line bg-surface p-0 text-foreground shadow-2xl"
+      className="fixed inset-0 m-auto max-h-[min(85dvh,760px)] w-[calc(100%-1.5rem)] max-w-lg overflow-y-auto rounded-3xl border border-border bg-surface p-0 text-foreground shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
     >
-      <div className="grid gap-4 p-5">
-        <div className="pr-10">
-          <h2 id={headingId} className="text-base font-semibold">
-            {title}
-          </h2>
-          {description ? (
-            <p className="mt-1 text-sm leading-relaxed text-muted">
-              {description}
-            </p>
-          ) : null}
+      <div className="relative grid gap-6 p-5 sm:p-7">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h2
+              id={headingId}
+              className="text-xl font-bold tracking-tight text-foreground"
+            >
+              {title}
+            </h2>
+
+            {description && (
+              <p
+                id={descriptionId}
+                className="mt-2 text-sm leading-6 text-muted"
+              >
+                {description}
+              </p>
+            )}
+          </div>
+
+          <IconButton
+            label="Close dialog"
+            onClick={() => onOpenChange(false)}
+            className="size-9 rounded-xl bg-surface-raised"
+          >
+            <CloseIcon className="size-4" />
+          </IconButton>
         </div>
-        <IconButton
-          label="Close dialog"
-          onClick={() => onOpenChange(false)}
-          className="absolute right-1.5 top-1.5"
-        >
-          <CloseIcon className="size-5" />
-        </IconButton>
-        {children}
-        {footer ? (
-          <div className="flex items-center justify-end gap-2 pt-1">
+
+        {children && (
+          <div className="min-w-0">
+            {children}
+          </div>
+        )}
+
+        {footer && (
+          <div className="flex flex-col-reverse gap-2 border-t border-border/70 pt-5 sm:flex-row sm:items-center sm:justify-end">
             {footer}
           </div>
-        ) : null}
+        )}
       </div>
     </dialog>
   );
@@ -118,6 +135,7 @@ export function ConfirmDialog({
 
   async function handleConfirm() {
     if (pending) return;
+
     setPending(true);
     setError(null);
 
@@ -139,20 +157,29 @@ export function ConfirmDialog({
       description={description}
       footer={
         <>
-          {error ? (
-            <p role="alert" className="mr-auto text-sm text-danger">{error}</p>
-          ) : null}
+          {error && (
+            <p
+              role="alert"
+              className="mr-auto text-left text-xs font-medium text-danger sm:text-sm"
+            >
+              {error}
+            </p>
+          )}
+
           <Button
-            variant="ghost"
+            variant="secondary"
             onClick={() => onOpenChange(false)}
             disabled={pending}
+            className="w-full sm:w-auto"
           >
             {cancelLabel}
           </Button>
+
           <Button
             variant={destructive ? "danger" : "primary"}
             onClick={handleConfirm}
             loading={pending}
+            className="w-full sm:w-auto"
           >
             {confirmLabel}
           </Button>

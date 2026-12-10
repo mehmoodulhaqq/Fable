@@ -1,14 +1,12 @@
+
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Avatar } from "@/components/avatar";
-import { EmptyState } from "@/components/feedback-states";
 import { GuestChatsList } from "@/features/conversations/guest-chat-client";
 import { getDiscoveryCharacters } from "@/server/services/discovery-service";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/server/security/authorization";
-import {
-  listConversationsForUser,
-} from "@/server/services/conversation-service";
+import { listConversationsForUser } from "@/server/services/conversation-service";
 
 export const instant = false;
 
@@ -21,28 +19,45 @@ export default async function ChatsPage() {
 
   if (!user) {
     const publicCharacters = await getDiscoveryCharacters();
-    const characterNames = Object.fromEntries(publicCharacters.map((character) => [character.id, character.name]));
-    const characterAvatarUrls = Object.fromEntries(publicCharacters.map((character) => [character.id, character.avatarUrl]));
+
+    const characterNames = Object.fromEntries(
+      publicCharacters.map((character) => [character.id, character.name])
+    );
+
+    const characterAvatarUrls = Object.fromEntries(
+      publicCharacters.map((character) => [character.id, character.avatarUrl])
+    );
 
     return (
-      <section className="mx-auto w-full max-w-3xl p-4 sm:p-6 lg:p-8"><header className="mb-6"><h1 className="text-2xl font-semibold tracking-tight">Chats</h1><p className="text-sm text-muted">Every conversation you are part of, newest first.</p></header><GuestChatsList characterNames={characterNames} characterAvatarUrls={characterAvatarUrls} /></section>
+      <main className="mx-auto min-h-full w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+        <header className="mb-8">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+            Your conversations
+          </p>
+
+          <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+            Chats
+          </h1>
+
+          <p className="mt-2 text-sm text-muted sm:text-base">
+            Pick up where your conversations left off.
+          </p>
+        </header>
+
+        <GuestChatsList
+          characterNames={characterNames}
+          characterAvatarUrls={characterAvatarUrls}
+        />
+      </main>
     );
   }
 
   const conversations = await listConversationsForUser(user.id);
 
-  if (conversations.length === 0) {
-    return (
-      <section className="mx-auto max-w-3xl p-4 sm:p-6 lg:p-8">
-        <EmptyState
-          title="No conversations yet"
-          description="Start a chat from any character and it will appear here."
-        />
-      </section>
-    );
-  }
+  const characterIds = [
+    ...new Set(conversations.map((conversation) => conversation.characterId)),
+  ];
 
-  const characterIds = [...new Set(conversations.map((c) => c.characterId))];
   const supabase = await createClient();
   const characterNames = new Map<string, string>();
   const characterAvatars = new Map<string, string | null>();
@@ -60,36 +75,148 @@ export default async function ChatsPage() {
   }
 
   return (
-    <section className="mx-auto w-full max-w-3xl p-4 sm:p-6 lg:p-8">
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">Chats</h1>
-        <p className="text-sm text-muted">
-          Every conversation you are part of, newest first.
+    <main className="mx-auto min-h-full w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+      {/* Page heading */}
+      <header className="mb-8 sm:mb-10">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+          Your conversations
         </p>
+
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+              Chats
+            </h1>
+
+            <p className="mt-2 text-sm text-muted sm:text-base">
+              Pick up where your conversations left off.
+            </p>
+          </div>
+
+          {conversations.length > 0 && (
+            <span className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted">
+              {conversations.length}{" "}
+              {conversations.length === 1 ? "conversation" : "conversations"}
+            </span>
+          )}
+        </div>
       </header>
 
-      <ul className="grid gap-2.5">
-        {conversations.map((conversation) => {
-          const lastMessage =
-            conversation.messages[conversation.messages.length - 1];
+      {/* Empty state */}
+      {conversations.length === 0 ? (
+        <section className="flex min-h-[360px] flex-col items-center justify-center rounded-3xl border border-dashed border-border bg-surface/40 px-6 py-12 text-center">
+          <div className="mb-5 flex size-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              className="size-8"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z" />
+            </svg>
+          </div>
 
-          return (
-            <li key={conversation.id}>
-              <Link
-                href={`/characters/${conversation.characterId}/chat/${conversation.id}`}
-                className="grid gap-1 rounded-lg border border-border bg-surface p-4 transition-colors hover:border-primary/50 hover:bg-surface-raised"
-              >
-                <span className="flex min-w-0 items-center gap-3"><Avatar src={characterAvatars.get(conversation.characterId)} alt="" size="sm" /><span className="truncate text-sm font-semibold text-foreground">{characterNames.get(conversation.characterId) ?? "A character"}</span></span>
-                <span className="line-clamp-1 pl-11 text-xs text-muted">
-                  {conversation.messages.length} message
-                  {conversation.messages.length === 1 ? "" : "s"}
-                  {lastMessage ? ` · Last: ${lastMessage.content.slice(0, 60)}` : ""}
-                </span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+          <h2 className="text-xl font-semibold text-foreground">
+            No conversations yet
+          </h2>
+
+          <p className="mt-2 max-w-sm text-sm leading-6 text-muted">
+            Your conversations with characters will appear here. Find someone
+            interesting and start your first chat.
+          </p>
+
+          <Link
+            href="/home"
+            className="mt-6 inline-flex items-center justify-center rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-primary-foreground transition-all hover:brightness-110 active:scale-[0.98]"
+          >
+            Discover characters
+          </Link>
+        </section>
+      ) : (
+        <section>
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-foreground">
+              Recent conversations
+            </h2>
+
+            <span className="text-xs text-muted">Newest first</span>
+          </div>
+
+          <ul className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border bg-surface">
+            {conversations.map((conversation) => {
+              const lastMessage =
+                conversation.messages[conversation.messages.length - 1];
+
+              const characterName =
+                characterNames.get(conversation.characterId) ?? "A character";
+
+              const messagePreview = lastMessage?.content
+                ? lastMessage.content.replace(/\s+/g, " ").trim()
+                : "Start a new conversation";
+
+              return (
+                <li key={conversation.id}>
+                  <Link
+                    href={`/characters/${conversation.characterId}/chat/${conversation.id}`}
+                    className="group flex items-center gap-3 px-4 py-4 transition-colors hover:bg-surface-raised sm:gap-4 sm:px-5 sm:py-5"
+                  >
+                    {/* Character avatar */}
+                    <div className="relative shrink-0">
+                      <Avatar
+                        src={characterAvatars.get(conversation.characterId)}
+                        alt={characterName}
+                        size="lg"
+                      />
+
+                      <span className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-surface bg-emerald-500" />
+                    </div>
+
+                    {/* Conversation information */}
+                    <div className="min-w-0 flex-1">
+                      <div className="mb-1 flex items-center justify-between gap-3">
+                        <h3 className="truncate text-sm font-semibold text-foreground transition-colors group-hover:text-primary sm:text-base">
+                          {characterName}
+                        </h3>
+
+                        <span className="shrink-0 text-[11px] text-muted">
+                          {conversation.messages.length}{" "}
+                          {conversation.messages.length === 1
+                            ? "message"
+                            : "messages"}
+                        </span>
+                      </div>
+
+                      <p className="line-clamp-1 text-xs leading-5 text-muted sm:text-sm">
+                        {messagePreview}
+                      </p>
+                    </div>
+
+                    {/* Continue indicator */}
+                    <div className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted transition-all group-hover:bg-primary/10 group-hover:text-primary">
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        className="size-5"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="m9 18 6-6-6-6" />
+                      </svg>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+    </main>
   );
 }

@@ -1,20 +1,24 @@
+
 "use client";
 
 import { useId, type ComponentProps, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = {
-  primary: "bg-primary text-primary-contrast hover:bg-primary/90",
+  primary:
+    "bg-primary text-primary-contrast shadow-sm hover:brightness-110 hover:shadow-md",
   secondary:
-    "border border-line bg-surface text-foreground hover:bg-surface-raised",
-  ghost: "text-muted hover:bg-surface hover:text-foreground",
-  danger: "bg-danger text-danger-contrast hover:bg-danger/90",
+    "border border-border bg-surface text-foreground hover:border-primary/40 hover:bg-surface-raised",
+  ghost:
+    "text-muted hover:bg-surface-raised hover:text-foreground",
+  danger:
+    "bg-danger text-danger-contrast shadow-sm hover:brightness-110",
 } as const;
 
 const buttonSizes = {
-  sm: "min-h-11 px-4 text-sm",
+  sm: "min-h-10 px-4 text-sm",
   md: "min-h-11 px-5 text-sm",
-  lg: "min-h-12 px-6 text-base",
+  lg: "min-h-12 px-7 text-base",
 } as const;
 
 export interface ButtonProps extends ComponentProps<"button"> {
@@ -39,19 +43,22 @@ export function Button({
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={cn(
-        "inline-flex touch-manipulation items-center justify-center gap-2 rounded-full font-medium transition-[color,background-color,border-color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:brightness-95 disabled:pointer-events-none disabled:opacity-50",
+        "inline-flex touch-manipulation items-center justify-center gap-2 rounded-xl font-semibold",
+        "transition-all duration-200 active:scale-[0.98]",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+        "disabled:pointer-events-none disabled:opacity-50",
         buttonVariants[variant],
         buttonSizes[size],
-        className,
+        className
       )}
       {...props}
     >
-      {loading ? (
+      {loading && (
         <span
           aria-hidden="true"
           className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent"
         />
-      ) : null}
+      )}
       {children}
     </button>
   );
@@ -72,8 +79,13 @@ export function IconButton({
       type={type}
       aria-label={label}
       className={cn(
-        "inline-flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-full text-muted transition-[color,background-color,border-color,box-shadow] hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-50",
-        className,
+        "inline-flex size-10 shrink-0 touch-manipulation items-center justify-center rounded-xl",
+        "text-muted transition-all duration-200",
+        "hover:bg-surface-raised hover:text-foreground",
+        "active:scale-95",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+        "disabled:pointer-events-none disabled:opacity-50",
+        className
       )}
       {...props}
     />
@@ -100,22 +112,27 @@ export function FormField({
   children,
 }: FormFieldProps) {
   return (
-    <div className={cn("grid gap-1.5", className)}>
-      <label htmlFor={id} className="text-sm font-medium text-foreground">
+    <div className={cn("grid gap-2", className)}>
+      <label
+        htmlFor={id}
+        className="text-sm font-semibold tracking-tight text-foreground"
+      >
         {label}
-        {required ? (
-          <span aria-hidden="true" className="ml-0.5 text-danger">
+        {required && (
+          <span aria-hidden="true" className="ml-1 text-danger">
             *
           </span>
-        ) : null}
+        )}
       </label>
+
       {children}
+
       {error ? (
-        <p id={`${id}-error`} role="alert" className="text-xs text-danger">
+        <p id={`${id}-error`} role="alert" className="text-xs font-medium text-danger">
           {error}
         </p>
       ) : hint ? (
-        <p id={`${id}-hint`} className="text-xs text-muted">
+        <p id={`${id}-hint`} className="text-xs leading-relaxed text-muted">
           {hint}
         </p>
       ) : null}
@@ -123,11 +140,18 @@ export function FormField({
   );
 }
 
-const controlClasses =
-  "w-full min-h-11 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-foreground transition-[color,background-color,border-color,box-shadow] placeholder:text-muted hover:border-muted/40 focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-60";
+const controlClasses = [
+  "w-full min-h-12 rounded-xl border border-border bg-surface px-4 py-3",
+  "text-sm text-foreground shadow-sm",
+  "placeholder:text-muted/70",
+  "transition-all duration-200",
+  "hover:border-primary/30",
+  "focus-visible:border-primary focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/10",
+  "disabled:cursor-not-allowed disabled:opacity-60",
+].join(" ");
 
 const controlErrorClasses =
-  "border-danger focus-visible:border-danger focus-visible:ring-danger/30";
+  "border-danger focus-visible:border-danger focus-visible:ring-danger/10";
 
 export interface TextFieldProps extends Omit<ComponentProps<"input">, "id"> {
   label: string;
@@ -162,11 +186,7 @@ export function TextField({
         required={required}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
-        className={cn(
-          controlClasses,
-          error && controlErrorClasses,
-          className,
-        )}
+        className={cn(controlClasses, error && controlErrorClasses, className)}
         {...props}
       />
     </FormField>
@@ -211,9 +231,9 @@ export function TextArea({
         aria-describedby={describedBy}
         className={cn(
           controlClasses,
-          "resize-y",
+          "min-h-28 resize-y leading-relaxed",
           error && controlErrorClasses,
-          className,
+          className
         )}
         {...props}
       />
@@ -257,9 +277,9 @@ export function SelectField({
         aria-describedby={describedBy}
         className={cn(
           controlClasses,
-          "appearance-none",
+          "cursor-pointer appearance-none",
           error && controlErrorClasses,
-          className,
+          className
         )}
         {...props}
       >

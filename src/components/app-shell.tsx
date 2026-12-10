@@ -1,3 +1,4 @@
+
 "use client";
 
 import type { ReactNode } from "react";
@@ -8,19 +9,29 @@ import { Sidebar } from "./sidebar";
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col bg-background">
+    <div className="flex min-h-dvh flex-col overflow-x-hidden bg-background">
       <TopBar />
-      <main
-        id="main-content"
-        className="flex-1 px-3 pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 sm:pt-5 lg:px-8 lg:pb-8"
-      >
-        <div className="mx-auto flex w-full max-w-7xl min-w-0 gap-6">
-          <div className="hidden lg:block">
+
+      <div className="flex flex-1">
+        {/* Desktop sidebar */}
+        <aside className="hidden w-[250px] shrink-0 border-r border-border/60 bg-background lg:block">
+          <div className="sticky top-0 h-[calc(100dvh-0px)] overflow-y-auto px-4 py-6">
             <Sidebar />
           </div>
-          <div className="min-w-0 flex-1 space-y-5">{children}</div>
-        </div>
-      </main>
+        </aside>
+
+        {/* Main content */}
+        <main
+          id="main-content"
+          className="min-w-0 flex-1 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-5 sm:pb-8 sm:pt-6"
+        >
+          <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">
+            {children}
+          </div>
+        </main>
+      </div>
+
+      {/* Mobile navigation */}
       <BottomNavigation />
     </div>
   );
