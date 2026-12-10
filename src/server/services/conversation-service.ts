@@ -95,6 +95,17 @@ export async function listConversationsForUser(
   return loaded;
 }
 
+export async function listConversationsForCharacter(
+  userId: string,
+  characterId: string,
+): Promise<Conversation[]> {
+  const conversations = await listConversationsForUser(userId);
+
+  return conversations.filter(
+    (conversation) => conversation.characterId === characterId,
+  );
+}
+
 export async function getConversation(
   userId: string,
   conversationId: string,

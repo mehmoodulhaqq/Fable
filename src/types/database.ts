@@ -211,6 +211,32 @@ export interface Database {
         };
         Relationships: [];
       };
+      memories: {
+        Row: {
+          id: string;
+          character_id: string;
+          user_id: string | null;
+          kind: "preference" | "event" | "backstory";
+          content: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          character_id: string;
+          user_id?: string | null;
+          kind: "preference" | "event" | "backstory";
+          content: string;
+        };
+        Update: {
+          id?: string;
+          character_id?: string;
+          user_id?: string | null;
+          kind?: "preference" | "event" | "backstory";
+          content?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
