@@ -1,10 +1,11 @@
+
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+
 import { GuestChatStart } from "@/features/conversations/guest-chat-client";
 import { getCurrentUser } from "@/server/security/authorization";
 import { getCharacterProfile } from "@/server/services/character-service";
 import { ensureConversationForCharacter } from "@/server/services/conversation-service";
-import { notFound } from "next/navigation";
 
 export const instant = false;
 
@@ -18,9 +19,12 @@ export default async function StartChatPage({
 }: PageProps<"/characters/[characterId]/chat">) {
   const { characterId } = await params;
   const query = await searchParams;
-  const prompt = typeof query.prompt === "string" ? query.prompt.slice(0, 4000) : "";
+
+  const prompt =
+    typeof query.prompt === "string" ? query.prompt.slice(0, 4000) : "";
 
   const character = await getCharacterProfile(characterId);
+
   if (!character) {
     notFound();
   }
@@ -28,9 +32,18 @@ export default async function StartChatPage({
   const user = await getCurrentUser().catch(() => null);
 
   if (user) {
-    const conversation = await ensureConversationForCharacter(user.id, characterId);
-    const queryString = prompt.trim() ? `?prompt=${encodeURIComponent(prompt)}` : "";
-    redirect(`/characters/${characterId}/chat/${conversation.id}${queryString}`);
+    const conversation = await ensureConversationForCharacter(
+      user.id,
+      characterId,
+    );
+
+    const queryString = prompt.trim()
+      ? `?prompt=${encodeURIComponent(prompt)}`
+      : "";
+
+    redirect(
+      `/characters/${characterId}/chat/${conversation.id}${queryString}`,
+    );
   }
 
   if (character.visibility !== "public") {

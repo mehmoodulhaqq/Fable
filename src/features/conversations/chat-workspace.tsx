@@ -722,54 +722,45 @@ export function ChatWorkspace({
       )}
 
       {/* Bottom composer */}
-      <footer className="relative z-20 shrink-0 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 sm:px-8 sm:pb-6 lg:px-12">
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-background via-background/90 to-transparent" />
+      
+      {/* Compact bottom composer */}
+      <footer className="relative z-20 shrink-0 px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 sm:px-8 sm:pb-5 lg:px-12">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-background via-background/90 to-transparent" />
 
-        <div className="relative mx-auto w-full max-w-5xl">
+        <div className="relative mx-auto w-full max-w-4xl">
           <form
             onSubmit={handleSubmit}
-            className="rounded-[1.8rem] border border-border/80 bg-surface/85 p-2 shadow-2xl shadow-black/20 backdrop-blur-2xl transition focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 sm:rounded-[2rem] sm:p-3"
+            className="flex items-end gap-2 rounded-2xl border border-border/80 bg-surface/95 p-2 shadow-xl shadow-black/15 backdrop-blur-2xl transition focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 sm:gap-3 sm:p-2.5"
           >
-            <TextArea
-              label="Your message"
-              name="message"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              maxLength={4000}
-              rows={2}
-              disabled={sending}
-            />
-
-            <div className="flex items-center justify-between gap-3 px-2 pb-1 pt-2">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                  <Icon name="sparkle" className="size-4" />
-                </span>
-
-                <span className="truncate text-xs text-muted">
-                  {mode === "guest"
-                    ? "Saved on this device"
-                    : "Private conversation"}
-                </span>
-              </div>
-
-              <Button
-                type="submit"
-                loading={sending}
-                disabled={!draft.trim() || sending}
-                className="shrink-0"
-              >
-                Send
-                <Icon name="send" className="ml-2 size-4" />
-              </Button>
+            <div className="min-w-0 flex-1 pl-2">
+              <TextArea
+                label="Your message"
+                name="message"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                maxLength={4000}
+                rows={1}
+                disabled={sending}
+              />
             </div>
+
+            <Button
+              type="submit"
+              loading={sending}
+              disabled={!draft.trim() || sending}
+              className="mb-0.5 flex size-10 shrink-0 items-center justify-center !rounded-xl !p-0 sm:size-11"
+              aria-label="Send message"
+            >
+              <Icon name="send" className="size-4" />
+            </Button>
           </form>
 
-          <p className="mt-2 text-center text-[10px] text-muted/80 sm:text-[11px]">
-            AI characters can make mistakes. Enjoy the conversation.
+          <p className="mt-2 text-center text-[10px] text-muted/70">
+            AI characters can make mistakes.
           </p>
         </div>
       </footer>
+
 
       <ConfirmDialog
         open={confirmDelete}

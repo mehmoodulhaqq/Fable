@@ -1,16 +1,15 @@
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+
 import { ChatWorkspace } from "@/features/conversations/chat-workspace";
-import { GuestChatView } from "@/features/conversations/guest-chat-client";
+import {
+  GuestChatView,
+} from "@/features/conversations/guest-chat-client";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/server/security/authorization";
-import {
-  getCharacterProfile,
-} from "@/server/services/character-service";
-import {
-  getConversation,
-} from "@/server/services/conversation-service";
+import { getCharacterProfile } from "@/server/services/character-service";
+import { getConversation } from "@/server/services/conversation-service";
 
 export const instant = false;
 
@@ -24,6 +23,7 @@ export default async function ChatPage({
 }: PageProps<"/characters/[characterId]/chat/[conversationId]">) {
   const { characterId, conversationId } = await params;
   const query = await searchParams;
+
   const initialDraft =
     typeof query.prompt === "string" ? query.prompt.slice(0, 4000) : "";
 
