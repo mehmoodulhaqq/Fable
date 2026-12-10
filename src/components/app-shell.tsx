@@ -2,25 +2,41 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { usePathname } from "next/navigation";
 
 import { TopBar } from "@/components/top-bar";
 import { BottomNavigation } from "@/components/bottom-navigation";
 import { Sidebar } from "./sidebar";
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+
+  const isChatRoute = /^\/characters\/[^/]+\/chat(?:\/|$)/.test(pathname);
+
+  if (isChatRoute) {
+    return (
+      <div className="h-dvh w-full overflow-hidden bg-background">
+        <main
+          id="main-content"
+          className="h-full min-h-0 w-full overflow-hidden"
+        >
+          {children}
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-dvh flex-col overflow-x-hidden bg-background">
       <TopBar />
 
       <div className="flex flex-1">
-        {/* Desktop sidebar */}
         <aside className="hidden w-[250px] shrink-0 border-r border-border/60 bg-background lg:block">
           <div className="sticky top-0 h-[calc(100dvh-0px)] overflow-y-auto px-4 py-6">
             <Sidebar />
           </div>
         </aside>
 
-        {/* Main content */}
         <main
           id="main-content"
           className="min-w-0 flex-1 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-5 sm:pb-8 sm:pt-6"
@@ -31,7 +47,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
       </div>
 
-      {/* Mobile navigation */}
       <BottomNavigation />
     </div>
   );

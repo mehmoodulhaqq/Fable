@@ -29,22 +29,76 @@ function Icon({
   name,
   className,
 }: {
-  name: "back" | "history" | "info" | "more" | "trash" | "send" | "copy" | "retry" | "like" | "dislike" | "sparkle" | "close";
+  name:
+    | "back"
+    | "history"
+    | "info"
+    | "more"
+    | "trash"
+    | "send"
+    | "copy"
+    | "retry"
+    | "like"
+    | "dislike"
+    | "sparkle";
   className?: string;
 }) {
   const paths = {
     back: <path d="m15 18-6-6 6-6" />,
-    history: <><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></>,
-    info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></>,
-    more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
-    trash: <><path d="M4 7h16M10 11v6M14 11v6M5 7l1 14h12l1-14M9 7V4h6v3" /></>,
-    send: <><path d="m5 12 14-7-4 14-3-6-7-1Z" /><path d="m12 13 7-8" /></>,
-    copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></>,
-    retry: <><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.5 9a7 7 0 0 1 11.8-2L20 12M4 12l2.7 5a7 7 0 0 0 11.8-2" /></>,
-    like: <path d="M7 10v11H4V10h3Zm0 0 4.5-7A2 2 0 0 1 14 5l-1 5h5.2a2 2 0 0 1 1.9 2.5l-1.5 6A3 3 0 0 1 15.8 21H7" />,
-    dislike: <path d="M17 14V3h3v11h-3Zm0 0-4.5 7A2 2 0 0 1 10 19l1-5H5.8a2 2 0 0 1-1.9-2.5l1.5-6A3 3 0 0 1 8.2 3H17" />,
-    sparkle: <><path d="m12 2 1.9 6.1L20 10l-6.1 1.9L12 18l-1.9-6.1L4 10l6.1-1.9L12 2Z" /><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z" /></>,
-    close: <path d="m18 6-12 12M6 6l12 12" />,
+    history: (
+      <>
+        <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" />
+        <path d="M3 3v5h5M12 7v5l3 2" />
+      </>
+    ),
+    info: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v5M12 8h.01" />
+      </>
+    ),
+    more: (
+      <>
+        <circle cx="5" cy="12" r="1" />
+        <circle cx="12" cy="12" r="1" />
+        <circle cx="19" cy="12" r="1" />
+      </>
+    ),
+    trash: (
+      <>
+        <path d="M4 7h16M10 11v6M14 11v6M5 7l1 14h12l1-14M9 7V4h6v3" />
+      </>
+    ),
+    send: (
+      <>
+        <path d="m5 12 14-7-4 14-3-6-7-1Z" />
+        <path d="m12 13 7-8" />
+      </>
+    ),
+    copy: (
+      <>
+        <rect x="8" y="8" width="12" height="12" rx="2" />
+        <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+      </>
+    ),
+    retry: (
+      <>
+        <path d="M20 7v5h-5M4 17v-5h5" />
+        <path d="M5.5 9a7 7 0 0 1 11.8-2L20 12M4 12l2.7 5a7 7 0 0 0 11.8-2" />
+      </>
+    ),
+    like: (
+      <path d="M7 10v11H4V10h3Zm0 0 4.5-7A2 2 0 0 1 14 5l-1 5h5.2a2 2 0 0 1 1.9 2.5l-1.5 6A3 3 0 0 1 15.8 21H7" />
+    ),
+    dislike: (
+      <path d="M17 14V3h3v11h-3Zm0 0-4.5 7A2 2 0 0 1 10 19l1-5H5.8a2 2 0 0 1-1.9-2.5l1.5-6A3 3 0 0 1 8.2 3H17" />
+    ),
+    sparkle: (
+      <>
+        <path d="m12 2 1.9 6.1L20 10l-6.1 1.9L12 18l-1.9-6.1L4 10l6.1-1.9L12 2Z" />
+        <path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z" />
+      </>
+    ),
   };
 
   return (
@@ -65,13 +119,15 @@ function Icon({
 
 function ThinkingIndicator({ name }: { name: string }) {
   return (
-    <div className="flex items-center gap-3 py-2" role="status">
-      <span className="flex gap-1">
+    <div className="flex items-center gap-3 py-3" role="status">
+      <span className="flex gap-1.5">
         <span className="size-1.5 animate-bounce rounded-full bg-primary [animation-delay:-0.2s]" />
         <span className="size-1.5 animate-bounce rounded-full bg-primary [animation-delay:-0.1s]" />
         <span className="size-1.5 animate-bounce rounded-full bg-primary" />
       </span>
-      <span className="text-sm text-muted">{name} is thinking…</span>
+      <span className="text-sm text-muted">
+        {name} is thinking…
+      </span>
     </div>
   );
 }
@@ -101,9 +157,10 @@ export function ChatWorkspace({
 }) {
   const router = useRouter();
   const bottomRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const [messages, setMessages] = useState<DisplayMessage[]>(conversation.messages);
+  const [messages, setMessages] = useState<DisplayMessage[]>(
+    conversation.messages,
+  );
   const [draft, setDraft] = useState(initialDraft.slice(0, 4000));
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +177,10 @@ export function ChatWorkspace({
   const styleHref = `/characters/${characterId}/style`;
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    bottomRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "end",
+    });
   }, [messages, sending]);
 
   async function sendMessage(
@@ -137,7 +197,6 @@ export function ChatWorkspace({
     const baseMessages =
       typeof uptoIndex === "number" ? messages.slice(0, uptoIndex) : messages;
 
-    // Show the user's message immediately while the server generates its reply.
     const optimisticMessage: DisplayMessage = {
       id: `pending-${Date.now()}`,
       role: "user",
@@ -232,7 +291,9 @@ export function ChatWorkspace({
       setDraft("");
     } catch {
       setMessages(previousMessages);
-      setError("Could not send the message. Check your connection and try again.");
+      setError(
+        "Could not send the message. Check your connection and try again.",
+      );
     } finally {
       setSending(false);
     }
@@ -320,25 +381,41 @@ export function ChatWorkspace({
   }
 
   return (
-    <div className="relative mx-auto flex h-[calc(100dvh-5rem)] min-h-[500px] w-full max-w-5xl flex-col overflow-hidden">
-      {/* Header */}
-      <header className="relative z-20 flex shrink-0 items-center justify-between border-b border-border/70 bg-background/90 px-3 py-3 backdrop-blur-xl sm:px-5">
-        <div className="flex min-w-0 items-center gap-3">
+    <div className="fixed inset-0 z-[100] flex h-[100dvh] w-screen flex-col overflow-hidden bg-background">
+      {/* Ambient background */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 overflow-hidden"
+      >
+        <div className="absolute -left-48 -top-48 size-[34rem] rounded-full bg-primary/10 blur-[130px]" />
+        <div className="absolute -bottom-64 -right-40 size-[38rem] rounded-full bg-blue-500/[0.08] blur-[150px]" />
+        <div className="absolute left-1/2 top-1/3 size-[24rem] -translate-x-1/2 rounded-full bg-violet-500/[0.035] blur-[130px]" />
+        <div className="absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.035)_1px,transparent_1px)] [background-size:28px_28px] opacity-30" />
+      </div>
+
+      {/* Floating conversation toolbar */}
+      <header className="relative z-30 flex h-[76px] shrink-0 items-center justify-between px-3 sm:h-[84px] sm:px-6 lg:px-10">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-4">
           <Link
             href="/chats"
             aria-label="Back to chats"
-            className="flex size-10 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-surface hover:text-foreground"
+            title="Back to chats"
+            className="flex size-10 shrink-0 items-center justify-center rounded-full border border-border/60 bg-surface/50 text-muted backdrop-blur-xl transition hover:border-primary/30 hover:bg-surface hover:text-foreground sm:size-11"
           >
             <Icon name="back" />
           </Link>
 
           <Link
             href={infoHref}
-            className="flex min-w-0 items-center gap-3"
+            className="group flex min-w-0 items-center gap-3 rounded-full transition"
           >
-            <Avatar src={characterAvatarUrl} alt="" size="md" />
+            <div className="relative shrink-0">
+              <Avatar src={characterAvatarUrl} alt="" size="md" />
+              <span className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-background bg-emerald-400" />
+            </div>
+
             <span className="min-w-0">
-              <span className="block truncate text-sm font-semibold text-foreground sm:text-base">
+              <span className="block truncate text-sm font-semibold text-foreground transition group-hover:text-primary sm:text-base">
                 {characterName}
               </span>
               <span className="block truncate text-xs text-muted">
@@ -353,7 +430,7 @@ export function ChatWorkspace({
             href={historyHref}
             aria-label="Chat history"
             title="History"
-            className="flex size-10 items-center justify-center rounded-full text-muted transition hover:bg-surface hover:text-foreground"
+            className="flex size-10 items-center justify-center rounded-full text-muted transition hover:bg-surface hover:text-foreground sm:size-11"
           >
             <Icon name="history" />
           </Link>
@@ -362,7 +439,7 @@ export function ChatWorkspace({
             href={infoHref}
             aria-label="Character information"
             title="Character information"
-            className="flex size-10 items-center justify-center rounded-full text-muted transition hover:bg-surface hover:text-foreground"
+            className="flex size-10 items-center justify-center rounded-full text-muted transition hover:bg-surface hover:text-foreground sm:size-11"
           >
             <Icon name="info" />
           </Link>
@@ -372,77 +449,100 @@ export function ChatWorkspace({
             onClick={() => setMenuOpen((value) => !value)}
             aria-expanded={menuOpen}
             aria-label="More chat options"
-            className="flex size-10 items-center justify-center rounded-full text-muted transition hover:bg-surface hover:text-foreground"
+            className={cn(
+              "flex size-10 items-center justify-center rounded-full text-muted transition hover:bg-surface hover:text-foreground sm:size-11",
+              menuOpen && "bg-surface text-foreground",
+            )}
           >
             <Icon name="more" />
           </button>
 
           {menuOpen && (
-            <div className="absolute right-0 top-12 z-50 w-48 rounded-2xl border border-border bg-surface p-1.5 shadow-xl">
-              <Link
-                href={styleHref}
-                onClick={() => setMenuOpen(false)}
-                className="block rounded-xl px-3 py-2.5 text-sm text-foreground transition hover:bg-surface-raised"
-              >
-                Chat style
-              </Link>
+            <>
               <button
                 type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setConfirmDelete(true);
-                }}
-                className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-danger transition hover:bg-danger/10"
-              >
-                <Icon name="trash" className="size-4" />
-                Delete conversation
-              </button>
-            </div>
+                aria-label="Close options menu"
+                className="fixed inset-0 z-40 cursor-default"
+                onClick={() => setMenuOpen(false)}
+              />
+
+              <div className="absolute right-0 top-12 z-50 w-52 rounded-2xl border border-border/70 bg-surface/95 p-1.5 shadow-2xl shadow-black/20 backdrop-blur-2xl">
+                <Link
+                  href={styleHref}
+                  onClick={() => setMenuOpen(false)}
+                  className="block rounded-xl px-3 py-2.5 text-sm text-foreground transition hover:bg-surface-raised"
+                >
+                  Chat style
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setConfirmDelete(true);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-danger transition hover:bg-danger/10"
+                >
+                  <Icon name="trash" className="size-4" />
+                  Delete conversation
+                </button>
+              </div>
+            </>
           )}
         </div>
       </header>
 
-      {/* Conversation area */}
-      <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-6 sm:px-6 sm:py-8">
+      {/* Full-width conversation */}
+      <main className="relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth px-4 pb-8 pt-4 sm:px-8 sm:pt-6 lg:px-12">
         {messages.length === 0 ? (
-          <section className="mx-auto flex min-h-full max-w-xl flex-col items-center justify-center py-10 text-center">
+          <section className="mx-auto flex min-h-full w-full max-w-4xl flex-col items-center justify-center py-12 text-center">
             <div className="relative">
-              <div className="absolute -inset-8 rounded-full bg-primary/10 blur-3xl" />
-              <div className="relative rounded-full border border-border bg-surface p-2 shadow-lg">
+              <div className="absolute -inset-12 rounded-full bg-primary/15 blur-[70px]" />
+              <div className="absolute -inset-5 rounded-full border border-primary/10" />
+              <div className="relative rounded-full border border-border/70 bg-surface/70 p-2 shadow-2xl shadow-primary/10 backdrop-blur-xl">
                 <Avatar src={characterAvatarUrl} alt="" size="xl" />
               </div>
-              <span className="absolute -bottom-1 -right-1 flex size-8 items-center justify-center rounded-full border-4 border-background bg-primary text-primary-contrast">
+              <span className="absolute -bottom-1 -right-1 flex size-9 items-center justify-center rounded-full border-4 border-background bg-primary text-primary-contrast shadow-lg shadow-primary/20">
                 <Icon name="sparkle" className="size-4" />
               </span>
             </div>
 
-            <p className="mt-6 text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+            <p className="mt-8 text-xs font-semibold uppercase tracking-[0.24em] text-primary">
               Your story starts here
             </p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+
+            <h1 className="mt-3 text-4xl font-semibold tracking-tight text-foreground sm:text-5xl lg:text-6xl">
               {characterName}
             </h1>
+
             {characterTagline && (
-              <p className="mt-3 max-w-md text-sm leading-6 text-muted">
+              <p className="mt-4 max-w-xl text-sm leading-7 text-muted sm:text-base">
                 {characterTagline}
               </p>
             )}
-            <p className="mt-2 max-w-md text-sm leading-6 text-muted">
+
+            <p className="mt-2 max-w-lg text-sm leading-7 text-muted">
               Start a conversation and see where it takes you.
             </p>
 
             {starters.length > 0 && (
-              <div className="mt-8 grid w-full max-w-lg gap-2 sm:grid-cols-2">
-                {starters.slice(0, 4).map((starter) => (
+              <div className="mt-10 grid w-full max-w-3xl gap-3 sm:grid-cols-2">
+                {starters.slice(0, 4).map((starter, index) => (
                   <button
                     key={starter}
                     type="button"
                     disabled={sending}
                     onClick={() => void sendMessage(starter)}
-                    className="group flex min-h-14 items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-left text-sm leading-5 text-foreground transition hover:border-primary/40 hover:bg-surface-raised disabled:opacity-50"
+                    className="group flex min-h-[76px] items-center justify-between gap-4 rounded-2xl border border-border/70 bg-surface/40 px-5 py-4 text-left text-sm leading-6 text-foreground backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-surface/80 hover:shadow-lg hover:shadow-primary/5 disabled:opacity-50 sm:px-6"
                   >
-                    <span>{starter}</span>
-                    <span className="text-muted transition group-hover:translate-x-0.5 group-hover:text-primary">
+                    <span className="flex min-w-0 items-center gap-4">
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-xs font-semibold text-primary">
+                        0{index + 1}
+                      </span>
+                      <span>{starter}</span>
+                    </span>
+
+                    <span className="shrink-0 text-muted transition group-hover:translate-x-1 group-hover:text-primary">
                       ↗
                     </span>
                   </button>
@@ -451,7 +551,10 @@ export function ChatWorkspace({
             )}
           </section>
         ) : (
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 sm:gap-10" aria-live="polite">
+          <div
+            className="mx-auto flex w-full max-w-5xl flex-col gap-10 pb-8 sm:gap-12 lg:gap-14"
+            aria-live="polite"
+          >
             <h1 className="sr-only">Chat with {characterName}</h1>
 
             {messages.map((message, index) => {
@@ -461,25 +564,29 @@ export function ChatWorkspace({
                 <article
                   key={message.id}
                   className={cn(
-                    "flex min-w-0 items-start gap-3 sm:gap-4",
+                    "flex min-w-0 items-start gap-3 sm:gap-5",
                     isUser ? "justify-end" : "justify-start",
                   )}
                 >
                   {!isUser && (
-                    <div className="mt-0.5 shrink-0">
-                      <Avatar src={characterAvatarUrl} alt="" size="md" />
+                    <div className="mt-1 hidden shrink-0 sm:block">
+                      <Avatar
+                        src={characterAvatarUrl}
+                        alt=""
+                        size="md"
+                      />
                     </div>
                   )}
 
                   <div
                     className={cn(
-                      "flex min-w-0 flex-col gap-2",
+                      "flex min-w-0 flex-col gap-2.5",
                       isUser
-                        ? "max-w-[88%] items-end sm:max-w-[78%]"
-                        : "max-w-[92%] flex-1 items-start sm:max-w-[85%]",
+                        ? "max-w-[92%] items-end sm:max-w-[78%]"
+                        : "w-full max-w-[94%] items-start sm:max-w-[88%]",
                     )}
                   >
-                    <span className="px-1 text-xs font-medium text-muted">
+                    <span className="px-1 text-xs font-medium tracking-wide text-muted">
                       {isUser ? "You" : characterName}
                     </span>
 
@@ -487,7 +594,7 @@ export function ChatWorkspace({
                       className={cn(
                         "break-words text-[15px] leading-7 sm:text-base sm:leading-8",
                         isUser
-                          ? "rounded-3xl rounded-tr-md bg-primary px-4 py-3 text-primary-contrast sm:px-5"
+                          ? "rounded-[1.6rem] rounded-tr-md border border-primary/20 bg-primary px-5 py-3.5 text-primary-contrast shadow-lg shadow-primary/10 sm:px-6 sm:py-4"
                           : "w-full whitespace-pre-wrap text-foreground",
                       )}
                     >
@@ -501,7 +608,7 @@ export function ChatWorkspace({
                           onClick={() => void handleCopy(message)}
                           aria-label="Copy response"
                           title="Copy"
-                          className="inline-flex min-h-9 items-center gap-2 rounded-full px-2.5 text-xs font-medium transition hover:bg-surface hover:text-foreground"
+                          className="inline-flex min-h-9 items-center gap-2 rounded-full px-3 text-xs font-medium transition hover:bg-surface hover:text-foreground"
                         >
                           <Icon name="copy" className="size-4" />
                           {copied === message.id ? "Copied" : "Copy"}
@@ -513,7 +620,7 @@ export function ChatWorkspace({
                           aria-label="Retry response"
                           title="Try again"
                           disabled={sending}
-                          className="inline-flex min-h-9 items-center gap-2 rounded-full px-2.5 text-xs font-medium transition hover:bg-surface hover:text-foreground disabled:opacity-40"
+                          className="inline-flex min-h-9 items-center gap-2 rounded-full px-3 text-xs font-medium transition hover:bg-surface hover:text-foreground disabled:opacity-40"
                         >
                           <Icon name="retry" className="size-4" />
                           Retry
@@ -527,7 +634,8 @@ export function ChatWorkspace({
                           title="Like"
                           className={cn(
                             "inline-flex size-9 items-center justify-center rounded-full transition hover:bg-surface hover:text-foreground",
-                            ratings[message.id] === "like" && "bg-primary/10 text-primary",
+                            ratings[message.id] === "like" &&
+                              "bg-primary/10 text-primary",
                           )}
                         >
                           <Icon name="like" className="size-4" />
@@ -541,7 +649,8 @@ export function ChatWorkspace({
                           title="Dislike"
                           className={cn(
                             "inline-flex size-9 items-center justify-center rounded-full transition hover:bg-surface hover:text-foreground",
-                            ratings[message.id] === "dislike" && "bg-danger/10 text-danger",
+                            ratings[message.id] === "dislike" &&
+                              "bg-danger/10 text-danger",
                           )}
                         >
                           <Icon name="dislike" className="size-4" />
@@ -551,7 +660,7 @@ export function ChatWorkspace({
                   </div>
 
                   {isUser && userAvatarUrl && (
-                    <div className="mt-0.5 shrink-0">
+                    <div className="mt-1 hidden shrink-0 sm:block">
                       <Avatar src={userAvatarUrl} alt="" size="md" />
                     </div>
                   )}
@@ -560,9 +669,16 @@ export function ChatWorkspace({
             })}
 
             {sending && (
-              <div className="flex items-start gap-3 sm:gap-4">
-                <Avatar src={characterAvatarUrl} alt="" size="md" />
-                <div className="pt-2">
+              <div className="flex items-start gap-3 sm:gap-5">
+                <div className="hidden shrink-0 sm:block">
+                  <Avatar
+                    src={characterAvatarUrl}
+                    alt=""
+                    size="md"
+                  />
+                </div>
+
+                <div className="pt-1">
                   <ThinkingIndicator name={characterName} />
                 </div>
               </div>
@@ -573,31 +689,46 @@ export function ChatWorkspace({
         )}
       </main>
 
-      {/* Errors */}
-      <div className="mx-auto w-full max-w-3xl space-y-2 px-3 sm:px-6">
-        {error && (
-          <p role="alert" className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
-            {error}
-          </p>
-        )}
-        {copyError && (
-          <p role="alert" className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
-            {copyError}
-          </p>
-        )}
-        {deleteError && (
-          <p role="alert" className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
-            {deleteError}
-          </p>
-        )}
-      </div>
+      {/* Status and error messages */}
+      {(error || copyError || deleteError) && (
+        <div className="relative z-20 mx-auto w-full max-w-5xl shrink-0 space-y-2 px-4 pb-2 sm:px-8 lg:px-12">
+          {error && (
+            <p
+              role="alert"
+              className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger"
+            >
+              {error}
+            </p>
+          )}
 
-      {/* Composer */}
-      <div className="relative z-10 shrink-0 bg-background/95 px-3 pb-3 pt-3 backdrop-blur-xl sm:px-6 sm:pb-4">
-        <div className="mx-auto w-full max-w-3xl">
+          {copyError && (
+            <p
+              role="alert"
+              className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger"
+            >
+              {copyError}
+            </p>
+          )}
+
+          {deleteError && (
+            <p
+              role="alert"
+              className="rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger"
+            >
+              {deleteError}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Bottom composer */}
+      <footer className="relative z-20 shrink-0 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 sm:px-8 sm:pb-6 lg:px-12">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-background via-background/90 to-transparent" />
+
+        <div className="relative mx-auto w-full max-w-5xl">
           <form
             onSubmit={handleSubmit}
-            className="rounded-[1.7rem] border border-border bg-surface p-2 shadow-[0_8px_35px_-12px_rgba(0,0,0,0.2)] transition focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 sm:p-3"
+            className="rounded-[1.8rem] border border-border/80 bg-surface/85 p-2 shadow-2xl shadow-black/20 backdrop-blur-2xl transition focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 sm:rounded-[2rem] sm:p-3"
           >
             <TextArea
               label="Your message"
@@ -610,10 +741,11 @@ export function ChatWorkspace({
             />
 
             <div className="flex items-center justify-between gap-3 px-2 pb-1 pt-2">
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                   <Icon name="sparkle" className="size-4" />
                 </span>
+
                 <span className="truncate text-xs text-muted">
                   {mode === "guest"
                     ? "Saved on this device"
@@ -633,11 +765,11 @@ export function ChatWorkspace({
             </div>
           </form>
 
-          <p className="mt-2 text-center text-[11px] text-muted">
+          <p className="mt-2 text-center text-[10px] text-muted/80 sm:text-[11px]">
             AI characters can make mistakes. Enjoy the conversation.
           </p>
         </div>
-      </div>
+      </footer>
 
       <ConfirmDialog
         open={confirmDelete}

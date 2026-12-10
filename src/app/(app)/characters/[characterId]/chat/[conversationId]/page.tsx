@@ -1,3 +1,4 @@
+
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ChatWorkspace } from "@/features/conversations/chat-workspace";
@@ -23,9 +24,11 @@ export default async function ChatPage({
 }: PageProps<"/characters/[characterId]/chat/[conversationId]">) {
   const { characterId, conversationId } = await params;
   const query = await searchParams;
-  const initialDraft = typeof query.prompt === "string" ? query.prompt.slice(0, 4000) : "";
+  const initialDraft =
+    typeof query.prompt === "string" ? query.prompt.slice(0, 4000) : "";
 
   const character = await getCharacterProfile(characterId);
+
   if (!character) {
     notFound();
   }
@@ -36,18 +39,17 @@ export default async function ChatPage({
     if (character.visibility !== "public") {
       notFound();
     }
+
     return (
-      <section className="p-4 sm:p-6 lg:p-8">
-        <GuestChatView
-          characterId={characterId}
-          conversationId={conversationId}
-          characterName={character.name}
-          characterAvatarUrl={character.avatarUrl}
-          characterTagline={character.tagline}
-          starters={character.greetings}
-          initialDraft={initialDraft}
-        />
-      </section>
+      <GuestChatView
+        characterId={characterId}
+        conversationId={conversationId}
+        characterName={character.name}
+        characterAvatarUrl={character.avatarUrl}
+        characterTagline={character.tagline}
+        starters={character.greetings}
+        initialDraft={initialDraft}
+      />
     );
   }
 
@@ -58,27 +60,27 @@ export default async function ChatPage({
   }
 
   const supabase = await createClient();
+
   const { data: profile } = await supabase
     .from("profiles")
     .select("avatar_url")
     .eq("id", user.id)
     .maybeSingle();
+
   const userAvatarUrl = profile?.avatar_url ?? null;
 
   return (
-    <section className="p-4 sm:p-6 lg:p-8">
-      <ChatWorkspace
-        key={conversation.id}
-        conversation={conversation}
-        characterId={characterId}
-        characterName={character.name}
-        characterAvatarUrl={character.avatarUrl}
-        characterTagline={character.tagline}
-        starters={character.greetings}
-        userAvatarUrl={userAvatarUrl}
-        initialDraft={initialDraft}
-        mode="auth"
-      />
-    </section>
+    <ChatWorkspace
+      key={conversation.id}
+      conversation={conversation}
+      characterId={characterId}
+      characterName={character.name}
+      characterAvatarUrl={character.avatarUrl}
+      characterTagline={character.tagline}
+      starters={character.greetings}
+      userAvatarUrl={userAvatarUrl}
+      initialDraft={initialDraft}
+      mode="auth"
+    />
   );
 }
