@@ -10,6 +10,8 @@ export interface PromptInput {
   speakingStyle: string;
   /** Optional latest user message. */
   message?: string;
+  /** Conversation context (recent turns, memories, history summary). */
+  context?: string;
 }
 
 export function buildPrompt(input: PromptInput): string {
@@ -29,6 +31,10 @@ export function buildPrompt(input: PromptInput): string {
 
   if (message) {
     parts.push(`User message: ${message}`);
+  }
+
+  if (input.context?.trim()) {
+    parts.push(`Conversation context:\n${input.context.trim()}`);
   }
 
   return parts.join("\n");

@@ -165,6 +165,52 @@ export interface Database {
         };
         Relationships: [];
       };
+      conversations: {
+        Row: {
+          id: string;
+          character_id: string;
+          creator_id: string;
+          started_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          character_id?: string;
+          creator_id?: string;
+          started_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          character_id?: string;
+          creator_id?: string;
+          started_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      conversation_messages: {
+        Row: {
+          id: string;
+          conversation_id: string;
+          role: "user" | "assistant";
+          content: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          conversation_id: string;
+          role: "user" | "assistant";
+          content: string;
+        };
+        Update: {
+          id?: string;
+          conversation_id?: string;
+          role?: "user" | "assistant";
+          content?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;
