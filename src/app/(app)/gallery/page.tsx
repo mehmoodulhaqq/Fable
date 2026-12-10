@@ -1,8 +1,10 @@
+
 import type { Metadata } from "next";
-import { getCurrentUser } from "@/server/security/authorization";
+
 import { SignInPrompt } from "@/features/auth/sign-in-prompt";
-import { listGalleryItemsForUser } from "@/server/services/gallery-service";
 import { GalleryWorkflow } from "@/features/gallery/gallery-workflow";
+import { getCurrentUser } from "@/server/security/authorization";
+import { listGalleryItemsForUser } from "@/server/services/gallery-service";
 
 export const instant = false;
 
@@ -25,15 +27,36 @@ export default async function GalleryPage() {
   const items = await listGalleryItemsForUser(user.id);
 
   return (
-    <section className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">Gallery</h1>
-        <p className="text-sm text-muted">
-          Images you have saved from Imagine.
-        </p>
+    <main className="relative mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
+      <div className="pointer-events-none absolute left-1/2 top-0 -z-10 h-72 w-72 -translate-x-1/2 rounded-full bg-primary/10 blur-[120px]" />
+
+      <header className="mb-8">
+        <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+          <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+          Your collection
+        </div>
+
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+              Your gallery
+            </h1>
+
+            <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted sm:text-base">
+              A collection of images you've created and saved with Imagine.
+            </p>
+          </div>
+
+          <div className="inline-flex w-fit items-center gap-2 rounded-full border border-border bg-surface/80 px-4 py-2 text-xs font-semibold text-muted">
+            <span className="text-foreground tabular-nums">{items.length}</span>
+            {items.length === 1 ? "saved image" : "saved images"}
+          </div>
+        </div>
       </header>
 
-      <GalleryWorkflow items={items} />
-    </section>
+      <div className="rounded-3xl border border-border/70 bg-surface/50 p-3 shadow-lg shadow-black/5 backdrop-blur-sm sm:p-5">
+        <GalleryWorkflow items={items} />
+      </div>
+    </main>
   );
 }

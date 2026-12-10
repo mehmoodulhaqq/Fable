@@ -1,6 +1,7 @@
 
 import type { Metadata } from "next";
 import Link from "next/link";
+
 import { CharacterCard } from "@/components/character-card";
 import { EmptyState } from "@/components/feedback-states";
 import { DiscoverySearch } from "@/features/discovery/discovery-search";
@@ -17,14 +18,19 @@ export const metadata: Metadata = {
   title: "Home",
 };
 
-export default async function HomePage({ searchParams }: PageProps<"/home">) {
+export default async function HomePage({
+  searchParams,
+}: PageProps<"/home">) {
   const params = await searchParams;
+
   const categoryParam =
     typeof params.category === "string" ? params.category : null;
+
   const sort: DiscoverySort =
     params.sort === "trending" ? "trending" : "latest";
 
   const categories = await getDiscoveryCategories();
+
   const activeCategory = categoryParam
     ? (categories.find((category) => category.id === categoryParam) ?? null)
     : null;
@@ -47,38 +53,48 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
       : "Find fascinating personalities, start conversations, and create your own stories.";
 
   return (
-    <section className="mx-auto w-full max-w-7xl space-y-9 pb-10">
+    <main className="mx-auto w-full max-w-[1440px] space-y-10 px-4 pb-12 sm:px-6 sm:pb-16 lg:space-y-14 lg:px-8">
       {/* Hero */}
-      <div className="relative isolate overflow-hidden rounded-3xl border border-border bg-surface px-6 py-10 sm:px-9 sm:py-14 lg:px-12 lg:py-16">
+      <section className="relative isolate overflow-hidden rounded-[2rem] border border-border/70 bg-surface shadow-2xl shadow-black/10">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-24 -top-32 -z-10 h-80 w-80 rounded-full bg-primary/15 blur-3xl"
+          className="pointer-events-none absolute -right-24 -top-32 -z-10 h-[26rem] w-[26rem] rounded-full bg-primary/20 blur-[110px]"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -bottom-40 left-1/3 -z-10 h-72 w-72 rounded-full bg-primary/10 blur-3xl"
+          className="pointer-events-none absolute -bottom-48 left-[25%] -z-10 h-[25rem] w-[25rem] rounded-full bg-accent/10 blur-[110px]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute right-[12%] top-[18%] -z-10 h-40 w-40 rounded-full border border-primary/10"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute right-[15%] top-[22%] -z-10 h-28 w-28 rounded-full border border-primary/10"
         />
 
-        <div className="relative max-w-2xl">
-          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-border bg-background/70 px-3 py-1.5 text-xs font-medium text-muted backdrop-blur">
-            <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+        <div className="relative max-w-3xl px-6 py-12 sm:px-10 sm:py-16 lg:px-14 lg:py-20">
+          <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary backdrop-blur">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
             Your next conversation starts here
           </div>
 
-          <h1 className="max-w-xl text-balance text-4xl font-semibold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
+          <h1 className="max-w-2xl text-balance text-4xl font-bold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
             Stories are better when you're{" "}
-            <span className="text-primary">part of them.</span>
+            <span className="bg-linear-to-r from-primary to-accent bg-clip-text text-transparent">
+              part of them.
+            </span>
           </h1>
 
-          <p className="mt-5 max-w-lg text-pretty text-sm leading-7 text-muted sm:text-base">
+          <p className="mt-6 max-w-xl text-pretty text-sm leading-7 text-muted sm:text-base sm:leading-8">
             Discover unique AI characters, explore different worlds, and
             create conversations that go wherever your imagination takes you.
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3">
+          <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:items-center">
             <Link
               href="#discover"
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground shadow-sm transition hover:brightness-105 active:scale-[0.98]"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-primary px-7 text-sm font-semibold text-primary-contrast shadow-lg shadow-primary/20 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/25 active:scale-[0.98]"
             >
               Explore characters
               <span aria-hidden="true">↗</span>
@@ -86,51 +102,80 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
 
             <Link
               href="/characters/new"
-              className="inline-flex min-h-11 items-center justify-center rounded-full border border-border bg-background/70 px-6 text-sm font-medium text-foreground transition hover:bg-surface-raised"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-border bg-background/60 px-7 text-sm font-semibold text-foreground backdrop-blur transition-colors hover:border-primary/40 hover:bg-surface-raised"
             >
+              <span aria-hidden="true" className="text-primary">＋</span>
               Create a character
             </Link>
           </div>
+
+          <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-border/60 pt-6 text-xs font-medium text-muted sm:text-sm">
+            <span className="inline-flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+              Discover new personalities
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+              Explore different worlds
+            </span>
+          </div>
         </div>
-      </div>
+      </section>
 
       {/* Discovery */}
-      <div id="discover" className="scroll-mt-24 space-y-7">
-        <div className="space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">
+      <section id="discover" className="scroll-mt-24 space-y-8 lg:space-y-10">
+        <header className="max-w-2xl">
+          <p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-primary">
             Character discovery
           </p>
-          <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+
+          <h2 className="text-2xl font-bold tracking-tight sm:text-3xl lg:text-4xl">
             Find someone interesting.
           </h2>
-          <p className="max-w-xl text-sm leading-6 text-muted">
+
+          <p className="mt-3 text-sm leading-7 text-muted sm:text-base">
             Search, browse categories, and discover characters worth getting
             to know.
           </p>
+        </header>
+
+        <div className="rounded-3xl border border-border/70 bg-surface/60 p-3 shadow-lg shadow-black/5 backdrop-blur-sm sm:p-5">
+          <DiscoverySearch
+            categories={categories}
+            activeCategory={activeCategory?.id ?? null}
+            sort={sort}
+          />
         </div>
 
-        <DiscoverySearch
-          categories={categories}
-          activeCategory={activeCategory?.id ?? null}
-          sort={sort}
-        />
-
         {/* Results heading */}
-        <div className="flex flex-wrap items-end justify-between gap-3 pt-2">
-          <div>
-            <h3 className="text-xl font-semibold tracking-tight sm:text-2xl">
+        <div className="flex flex-col gap-4 border-b border-border/70 pb-5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <div className="mb-2 flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+                {sort === "trending" ? "Popular right now" : "Explore"}
+              </span>
+            </div>
+
+            <h3 className="text-xl font-bold tracking-tight sm:text-2xl">
               {title}
             </h3>
-            <p className="mt-1 text-sm text-muted">{description}</p>
+
+            <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted">
+              {description}
+            </p>
           </div>
 
-          <div className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted">
-            {characters.length} {characters.length === 1 ? "character" : "characters"}
+          <div className="inline-flex w-fit shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-4 py-2 text-xs font-semibold text-muted">
+            <span className="text-foreground tabular-nums">
+              {characters.length}
+            </span>
+            {characters.length === 1 ? "character" : "characters"}
           </div>
         </div>
 
         {characters.length > 0 ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 xl:gap-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 lg:gap-6 2xl:grid-cols-5">
             {characters.map((character) => (
               <CharacterCard
                 key={character.id}
@@ -144,7 +189,7 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
             ))}
           </div>
         ) : (
-          <div className="rounded-3xl border border-border bg-surface/50 px-4 py-10 sm:px-8">
+          <div className="rounded-3xl border border-border/70 bg-surface/50 px-4 py-12 sm:px-8 sm:py-16">
             <EmptyState
               title="No characters found"
               description={
@@ -156,7 +201,7 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
                 activeCategory || sort === "trending" ? (
                   <Link
                     href={ROUTES.home}
-                    className="inline-flex min-h-10 items-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:brightness-105"
+                    className="inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-contrast shadow-md shadow-primary/15 transition-all hover:-translate-y-0.5 hover:brightness-110"
                   >
                     Browse all characters
                   </Link>
@@ -165,7 +210,7 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
             />
           </div>
         )}
-      </div>
-    </section>
+      </section>
+    </main>
   );
 }
