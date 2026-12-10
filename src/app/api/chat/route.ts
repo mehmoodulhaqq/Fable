@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
+
 import { isSupabaseConfigured } from "@/lib/supabase/server";
-import { getCharacterProfile, getEditableCharacter } from "@/server/services/character-service";
+import {
+  getCharacterProfile,
+  getEditableCharacter,
+} from "@/server/services/character-service";
 import {
   addAssistantMessage,
   addUserMessage,
@@ -11,14 +16,16 @@ import {
   type Conversation,
 } from "@/server/services/conversation-service";
 import { streamGeminiText } from "@/server/ai/streaming";
-import { buildContext, type ConversationTurn } from "@/server/ai/context-manager";
+import {
+  buildContext,
+  type ConversationTurn,
+} from "@/server/ai/context-manager";
 import { buildPrompt } from "@/server/ai/prompt-builder";
 import {
   AuthorizationError,
   getCurrentUser,
   requireUser,
 } from "@/server/security/authorization";
-import { cookies } from "next/headers";
 
 const MAX_MESSAGE_LENGTH = 4000;
 const GUEST_COOKIE = "fable_guest_session";
@@ -46,7 +53,12 @@ function errorResponse(error: unknown) {
 
   if (typeof status === "number" && status >= 400 && status <= 599) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Could not process the chat." },
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Could not process the chat.",
+      },
       { status },
     );
   }
@@ -63,9 +75,15 @@ function parseHistory(value: unknown): IncomingMessage[] {
   if (!Array.isArray(value)) return [];
 
   const now = new Date().toISOString();
+
   return value
-    .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
-    .filter((item) => item.role === "user" || item.role === "assistant")
+    .filter(
+      (item): item is Record<string, unknown> =>
+        !!item && typeof item === "object",
+    )
+    .filter(
+      (item) => item.role === "user" || item.role === "assistant",
+    )
     .map((item) => ({
       id: typeof item.id === "string" ? item.id : crypto.randomUUID(),
       role: item.role as "user" | "assistant",
@@ -73,25 +91,83 @@ function parseHistory(value: unknown): IncomingMessage[] {
         typeof item.content === "string"
           ? item.content.slice(0, MAX_MESSAGE_LENGTH)
           : "",
-      createdAt: typeof item.createdAt === "string" ? item.createdAt : now,
+      createdAt:
+        typeof item.createdAt === "string" ? item.createdAt : now,
     }))
     .filter((item) => item.content.trim().length > 0)
     .slice(-MAX_HISTORY_TURNS);
 }
 
-function toConversation(message: IncomingMessage[]): Conversation {
-  const startedAt = message[0]?.createdAt ?? new Date().toISOString();
+function toConversation(messages: IncomingMessage[]): Conversation {
+  const now = new Date().toISOString();
+
   return {
     id: crypto.randomUUID(),
     characterId: "",
-    messages: message,
-    startedAt,
-    updatedAt: new Date().toISOString(),
+    messages,
+    startedAt: messages[0]?.createdAt ?? now,
+    updatedAt: now,
   };
 }
 
-function toTurns(messages: { role: "user" | "assistant"; content: string }[]): ConversationTurn[] {
-  return messages.map((message) => ({ role: message.role, content: message.content }));
+function toTurns(
+  messages: { role: "user" | "assistant"; content: string }[],
+): ConversationTurn[] {
+  return messages.map((message) => ({
+    role: message.role,
+    content: message.content,
+  }));
+}
+
+function streamResponse(
+  run: (
+    send: (event: Record<string, unknown>) => void,
+  ) => Promise<void>,
+) {
+  const encoder = new TextEncoder();
+  let cancelled = false;
+
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: Record<string, unknown>) => {
+        if (cancelled) return;
+
+        controller.enqueue(
+          encoder.encode(`${JSON.stringify(event)}\n`),
+        );
+      };
+
+      try {
+        await run(send);
+      } catch (error) {
+        console.error("Chat streaming failed", error);
+
+        send({
+          type: "error",
+          error:
+            error instanceof Error
+              ? error.message
+              : "The response could not be completed. Please try again.",
+        });
+      } finally {
+        if (!cancelled) {
+          controller.close();
+        }
+      }
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    },
+  });
 }
 
 export async function POST(request: Request) {
@@ -104,8 +180,12 @@ export async function POST(request: Request) {
 
   try {
     const body: unknown = await request.json().catch(() => null);
+
     if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Invalid request." },
+        { status: 400 },
+      );
     }
 
     const {
@@ -118,86 +198,111 @@ export async function POST(request: Request) {
     } = body as Record<string, unknown>;
 
     if (typeof characterId !== "string" || !characterId.trim()) {
-      return NextResponse.json({ error: "A character is required." }, { status: 400 });
-    }
-
-    if (typeof message !== "string" || !message.trim()) {
-      return NextResponse.json({ error: "A message is required." }, { status: 400 });
-    }
-
-    let trimmedMessage = message.trim();
-    if (trimmedMessage.length > MAX_MESSAGE_LENGTH) {
       return NextResponse.json(
-        { error: `Messages must be ${MAX_MESSAGE_LENGTH} characters or fewer.` },
+        { error: "A character is required." },
         { status: 400 },
       );
     }
 
-    // Auth is checked first: an authenticated user must never be treated as a guest
-    // even if a stale guest cookie exists.
+    if (typeof message !== "string" || !message.trim()) {
+      return NextResponse.json(
+        { error: "A message is required." },
+        { status: 400 },
+      );
+    }
+
+    let trimmedMessage = message.trim();
+
+    if (trimmedMessage.length > MAX_MESSAGE_LENGTH) {
+      return NextResponse.json(
+        {
+          error: `Messages must be ${MAX_MESSAGE_LENGTH} characters or fewer.`,
+        },
+        { status: 400 },
+      );
+    }
+
+    // An authenticated user must never be treated as a guest
+    // just because an old guest cookie exists.
     const user = await getCurrentUser().catch(() => null);
 
     let isGuest = false;
+
     if (!user) {
       const cookieStore = await cookies();
       const guestCookie = cookieStore.get(GUEST_COOKIE)?.value;
+
       if (!guestCookie) {
         return NextResponse.json(
           { error: "You need to sign in or start a guest session." },
           { status: 401 },
         );
       }
-      if (typeof sessionId !== "string" || sessionId !== guestCookie) {
-        return NextResponse.json({ error: "Invalid guest session." }, { status: 403 });
+
+      if (
+        typeof sessionId !== "string" ||
+        sessionId !== guestCookie
+      ) {
+        return NextResponse.json(
+          { error: "Invalid guest session." },
+          { status: 403 },
+        );
       }
+
       isGuest = true;
     }
 
     const character = await getCharacterProfile(characterId);
+
     if (!character) {
-      return NextResponse.json({ error: "Character not found." }, { status: 404 });
+      return NextResponse.json(
+        { error: "Character not found." },
+        { status: 404 },
+      );
     }
 
     if (isGuest && character.visibility !== "public") {
       return NextResponse.json(
-        { error: "This character is private and not accessible to guests." },
+        {
+          error:
+            "This character is private and not accessible to guests.",
+        },
         { status: 403 },
       );
     }
 
-    let previousTurns: ConversationTurn[];
+    let previousTurns: ConversationTurn[] = [];
     let registeredConversation: Conversation | null = null;
     let retryMessageIds: string[] = [];
     let conversationToReplace: Conversation | null = null;
+    let guestPreviousMessages: IncomingMessage[] = [];
 
     if (isGuest) {
-      previousTurns = toTurns(parseHistory(history));
-    } else {
-      const userId = user!.id;
-      const requestedConversationId =
-        typeof conversationId === "string" && conversationId.trim()
-          ? conversationId.trim()
-          : "";
+      guestPreviousMessages = parseHistory(history);
 
-      registeredConversation = requestedConversationId
-        ? await getConversation(userId, requestedConversationId)
-        : null;
-
-      if (typeof retryMessageId === "string" && retryMessageId.trim()) {
-        const targetMessageId = retryMessageId.trim();
-        if (!registeredConversation || registeredConversation.characterId !== characterId) {
-          return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
-        }
-
-        const targetIndex = registeredConversation.messages.findIndex(
-          (item) => item.id === targetMessageId && item.role === "assistant",
+      if (
+        typeof retryMessageId === "string" &&
+        retryMessageId.trim()
+      ) {
+        const targetIndex = guestPreviousMessages.findIndex(
+          (item) =>
+            item.id === retryMessageId.trim() &&
+            item.role === "assistant",
         );
+
         if (targetIndex < 0) {
-          return NextResponse.json({ error: "Reply not found." }, { status: 404 });
+          return NextResponse.json(
+            { error: "Reply not found." },
+            { status: 404 },
+          );
         }
 
         let retryUserIndex = targetIndex - 1;
-        while (retryUserIndex >= 0 && registeredConversation.messages[retryUserIndex].role !== "user") {
+
+        while (
+          retryUserIndex >= 0 &&
+          guestPreviousMessages[retryUserIndex].role !== "user"
+        ) {
           retryUserIndex--;
         }
 
@@ -208,15 +313,96 @@ export async function POST(request: Request) {
           );
         }
 
-        const originalUserMessage = registeredConversation.messages[retryUserIndex];
-        trimmedMessage = originalUserMessage.content.trim().slice(0, MAX_MESSAGE_LENGTH);
-        previousTurns = toTurns(registeredConversation.messages.slice(0, retryUserIndex));
+        trimmedMessage = guestPreviousMessages[
+          retryUserIndex
+        ].content.trim();
+
+        guestPreviousMessages = guestPreviousMessages.slice(
+          0,
+          retryUserIndex,
+        );
+      }
+
+      previousTurns = toTurns(guestPreviousMessages);
+    } else {
+      const userId = user!.id;
+
+      const requestedConversationId =
+        typeof conversationId === "string" &&
+        conversationId.trim()
+          ? conversationId.trim()
+          : "";
+
+      registeredConversation = requestedConversationId
+        ? await getConversation(userId, requestedConversationId)
+        : null;
+
+      if (
+        typeof retryMessageId === "string" &&
+        retryMessageId.trim()
+      ) {
+        const targetMessageId = retryMessageId.trim();
+
+        if (
+          !registeredConversation ||
+          registeredConversation.characterId !== characterId
+        ) {
+          return NextResponse.json(
+            { error: "Conversation not found." },
+            { status: 404 },
+          );
+        }
+
+        const targetIndex =
+          registeredConversation.messages.findIndex(
+            (item) =>
+              item.id === targetMessageId &&
+              item.role === "assistant",
+          );
+
+        if (targetIndex < 0) {
+          return NextResponse.json(
+            { error: "Reply not found." },
+            { status: 404 },
+          );
+        }
+
+        let retryUserIndex = targetIndex - 1;
+
+        while (
+          retryUserIndex >= 0 &&
+          registeredConversation.messages[retryUserIndex].role !==
+            "user"
+        ) {
+          retryUserIndex--;
+        }
+
+        if (retryUserIndex < 0) {
+          return NextResponse.json(
+            { error: "Could not find the message to retry." },
+            { status: 400 },
+          );
+        }
+
+        trimmedMessage = registeredConversation.messages[
+          retryUserIndex
+        ].content
+          .trim()
+          .slice(0, MAX_MESSAGE_LENGTH);
+
+        previousTurns = toTurns(
+          registeredConversation.messages.slice(0, retryUserIndex),
+        );
+
         retryMessageIds = registeredConversation.messages
           .slice(retryUserIndex)
           .map((item) => item.id);
+
         conversationToReplace = registeredConversation;
       } else {
-        previousTurns = registeredConversation?.messages ? toTurns(registeredConversation.messages) : [];
+        previousTurns = registeredConversation?.messages
+          ? toTurns(registeredConversation.messages)
+          : [];
       }
     }
 
@@ -224,82 +410,151 @@ export async function POST(request: Request) {
     let speakingStyle = "";
 
     if (isGuest) {
-      // Guests never receive private definition/speaking style. Use only public
-      // character information so replies still reflect the character's persona.
       definition = [
         `Name: ${character.name}`,
         character.tagline ? `Tagline: ${character.tagline}` : "",
-        character.description ? `Background: ${character.description}` : "",
+        character.description
+          ? `Background: ${character.description}`
+          : "",
       ]
         .filter(Boolean)
         .join("\n");
     } else {
       try {
-        const editable = user ? await getEditableCharacter(user.id, characterId) : null;
+        const editable = user
+          ? await getEditableCharacter(user.id, characterId)
+          : null;
+
         if (editable) {
           definition = editable.definition;
           speakingStyle = editable.speakingStyle;
         }
       } catch {
-        // Definition/style stay empty if they cannot be loaded for this user.
+        // Continue with public character details if editable data
+        // cannot be loaded.
       }
     }
 
     const context = buildContext({ turns: previousTurns });
-    const prompt = buildPrompt({ definition, speakingStyle, message: trimmedMessage, context });
 
-    const chunks: string[] = [];
-    for await (const chunk of streamGeminiText({ prompt })) {
-      chunks.push(chunk.text);
-    }
+    const prompt = buildPrompt({
+      definition,
+      speakingStyle,
+      message: trimmedMessage,
+      context,
+    });
 
-    const reply = chunks.join("").trim();
-    if (!reply) throw new Error("The AI service returned an empty response.");
-
-    const now = new Date().toISOString();
     const userMessage: IncomingMessage = {
       id: crypto.randomUUID(),
       role: "user",
       content: trimmedMessage,
-      createdAt: now,
-    };
-    const assistantMessage: IncomingMessage = {
-      id: crypto.randomUUID(),
-      role: "assistant",
-      content: reply,
-      createdAt: now,
+      createdAt: new Date().toISOString(),
     };
 
-    if (isGuest) {
-      const previousMessages = parseHistory(history);
-      const messages = [...previousMessages, userMessage, assistantMessage];
-      const conversation = toConversation(messages);
-      conversation.id =
-        typeof conversationId === "string" && conversationId.length <= 100
-          ? conversationId
-          : conversation.id;
-      conversation.characterId = characterId;
-      return NextResponse.json({ conversation });
-    }
+    const assistantMessageId = crypto.randomUUID();
 
-    const userId = user!.id;
-    const conversation =
-      conversationToReplace ??
-      (registeredConversation && registeredConversation.characterId === characterId
-        ? registeredConversation
-        : await ensureConversationForCharacter(userId, characterId));
+    return streamResponse(async (send) => {
+      let reply = "";
 
-    if (retryMessageIds.length > 0) {
-      await truncateConversationAfter(userId, conversation.id, retryMessageIds);
-    }
+      for await (const chunk of streamGeminiText({
+        prompt,
+        signal: request.signal,
+      })) {
+        if (request.signal.aborted) {
+          throw new Error("The request was cancelled.");
+        }
 
-    await addUserMessage(userId, conversation.id, trimmedMessage);
-    await addAssistantMessage(conversation.id, reply);
+        reply += chunk.text;
 
-    const finalConversation = await getConversation(userId, conversation.id);
-    if (!finalConversation) throw new Error("Could not load the conversation.");
+        send({
+          type: "chunk",
+          text: chunk.text,
+        });
+      }
 
-    return NextResponse.json({ conversation: finalConversation });
+      reply = reply.trim();
+
+      if (!reply) {
+        throw new Error("The AI service returned an empty response.");
+      }
+
+      const assistantMessage: IncomingMessage = {
+        id: assistantMessageId,
+        role: "assistant",
+        content: reply,
+        createdAt: new Date().toISOString(),
+      };
+
+      if (isGuest) {
+        const messages = [
+          ...guestPreviousMessages,
+          userMessage,
+          assistantMessage,
+        ];
+
+        const conversation = toConversation(messages);
+
+        conversation.id =
+          typeof conversationId === "string" &&
+          conversationId.length <= 100
+            ? conversationId
+            : conversation.id;
+
+        conversation.characterId = characterId;
+
+        send({
+          type: "done",
+          conversation,
+        });
+
+        return;
+      }
+
+      const userId = user!.id;
+
+      const conversation =
+        conversationToReplace ??
+        (registeredConversation &&
+        registeredConversation.characterId === characterId
+          ? registeredConversation
+          : await ensureConversationForCharacter(
+              userId,
+              characterId,
+            ));
+
+      if (retryMessageIds.length > 0) {
+        await truncateConversationAfter(
+          userId,
+          conversation.id,
+          retryMessageIds,
+        );
+      }
+
+      await addUserMessage(
+        userId,
+        conversation.id,
+        trimmedMessage,
+      );
+
+      await addAssistantMessage(
+        conversation.id,
+        reply,
+      );
+
+      const finalConversation = await getConversation(
+        userId,
+        conversation.id,
+      );
+
+      if (!finalConversation) {
+        throw new Error("Could not load the completed conversation.");
+      }
+
+      send({
+        type: "done",
+        conversation: finalConversation,
+      });
+    });
   } catch (error) {
     return errorResponse(error);
   }
@@ -307,17 +562,28 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   if (!isSupabaseConfigured()) {
-    return NextResponse.json({ error: "Chat is not configured yet." }, { status: 503 });
+    return NextResponse.json(
+      { error: "Chat is not configured yet." },
+      { status: 503 },
+    );
   }
 
   try {
     const user = await requireUser();
-    const conversationId = new URL(request.url).searchParams.get("conversationId")?.trim();
+
+    const conversationId = new URL(
+      request.url,
+    ).searchParams.get("conversationId")?.trim();
+
     if (!conversationId) {
-      return NextResponse.json({ error: "A conversation is required." }, { status: 400 });
+      return NextResponse.json(
+        { error: "A conversation is required." },
+        { status: 400 },
+      );
     }
 
     await deleteConversation(user.id, conversationId);
+
     return NextResponse.json({ ok: true });
   } catch (error) {
     return errorResponse(error);

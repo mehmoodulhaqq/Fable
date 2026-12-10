@@ -202,10 +202,27 @@ export async function* streamGeminiText(
       options.signal.throwIfAborted();
     }
 
+    let emittedText = false;
+
     try {
-      yield* streamModel(model, config.apiKey, options, prompt);
+      for await (const event of streamModel(
+        model,
+        config.apiKey,
+        options,
+        prompt,
+      )) {
+        emittedText = true;
+        yield event;
+      }
+
       return;
     } catch (error) {
+      // Never switch models after the user has already received
+      // part of a response. That would mix two generated answers.
+      if (emittedText) {
+        throw error;
+      }
+
       if (error instanceof GeminiError) {
         throw error;
       }
@@ -220,7 +237,7 @@ export async function* streamGeminiText(
 
       console.warn(
         `Gemini model ${model} stream failed`,
-        (error as Error).message,
+        error instanceof Error ? error.message : error,
       );
     }
   }

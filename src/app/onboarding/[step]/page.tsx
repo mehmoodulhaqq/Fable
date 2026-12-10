@@ -1,4 +1,6 @@
+
 import { redirect } from "next/navigation";
+
 import { OnboardingFlow } from "@/features/auth/auth-onboarding";
 import { ONBOARDING_STEPS } from "@/lib/constants";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
@@ -36,6 +38,7 @@ export default async function OnboardingStepPage({
   }
 
   const supabase = await createClient();
+
   const { data } = await supabase
     .from("profiles")
     .select("display_name, interests, onboarding_completed")
@@ -53,6 +56,10 @@ export default async function OnboardingStepPage({
   };
 
   return (
-    <OnboardingFlow step={stepNumber} profile={profile} userId={user.id} />
+    <OnboardingFlow
+      step={stepNumber}
+      profile={profile}
+      userId={user.id}
+    />
   );
 }
