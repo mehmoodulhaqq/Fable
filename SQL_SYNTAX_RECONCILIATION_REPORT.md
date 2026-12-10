@@ -60,7 +60,7 @@ All 6 SQL files in the Fable project have been reviewed and corrected. The **onl
 ### `004_memories_gallery_media.sql` — No Changes Needed
 
 - Storage bucket `character-images` initialized as public bucket with 5MB limit and allowed MIME types
-- 3 storage object policies (`character_images_are_publicly_readable`, `users_upload_own_character_images`, `users_update_own_character_images`, `users_delete_own_character_images`) all use double-quoted identifiers
+- 4 storage object policies (`character_images_are_publicly_readable`, `users_upload_own_character_images`, `users_update_own_character_images`, `users_delete_own_character_images`) all use double-quoted identifiers
 - `memories` table: proper foreign key to `characters` with `on delete cascade`, `user_id` references `profiles` with `on delete set null`, kind check constraint
 - Memory RLS policies correctly scoped to `user_id = (select auth.uid())`
 - `gallery_items` table: stores `image_url text not null` (object paths, not signed URLs), proper foreign key to `profiles` with `on delete cascade`

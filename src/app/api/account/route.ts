@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isSupabaseConfigured } from "@/lib/supabase/server";
+import { isSupabaseConfigured, createClient } from "@/lib/supabase/server";
 import { DISPLAY_NAME_MAX_LENGTH } from "@/lib/constants";
 import { normalizeText } from "@/lib/validation";
 import {
@@ -35,9 +35,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid request." }, { status: 400 });
     }
 
-    const { displayName, interests } = guest as {
+    const { displayName, interests, guestSessionId } = guest as {
       displayName?: unknown;
       interests?: unknown;
+      guestSessionId?: unknown;
     };
 
     if (displayName !== undefined && typeof displayName !== "string") {
@@ -71,16 +72,10 @@ export async function POST(request: Request) {
     });
 
     // Migrate guest images if this was a guest registration
-    if (migrateResult.updated && migrateResult.profile.displayName.length > 0) {
-      // Read the guest session ID from localStorage via the server
-      // In a real implementation, this would be passed from the client
-      // For now, we'll attempt migration with the guest session ID from the guest profile
-      // The guestSessionId is stored in localStorage alongside the guest profile
-      // and should have been included in the migration request
+    if (migrateResult.updated && migrateResult.profile.displayName.length > 0 && guestSessionId) {
       const migrationResult = await migrateGuestImages(
         user.id,
-        migrateResult.profile.displayName, // Using displayName as identifier;
-        // production should pass guestSessionId explicitly from client
+        guestSessionId as string,
       );
       // Append migration details to the result
       if (migrationResult.details) {
@@ -116,14 +111,30 @@ export async function DELETE(request: Request) {
 
   try {
     const user = await requireUser();
+    const supabase = await createClient();
 
-    // Moderation check before deletion - ensure user confirms
-    // In a full implementation, this would:
-    // 1. Verify the user wants to delete their account
-    // 2. Anonymize or delete personal data per privacy laws
-    // 3. Clean up Supabase profiles, conversations, memories, gallery items
-    // 4. Remove local storage data
-    // For now, just confirm the request was received.
+    // Delete the user profile - foreign key cascades handle associated data:
+    // - gallery_items: on delete cascade to profile
+    // - conversations.creator_id: set to null (on delete set null)
+    // - memories.user_id: set to null (on delete set null)
+    // - character_private_details: linked via character, not directly to profile
+    const { error } = await supabase
+      .from("profiles")
+      .delete()
+      .eq("id", user.id);
+
+    if (error) {
+      console.error("Account deletion failed", error);
+      return NextResponse.json(
+        { error: "Could not delete your account." },
+        { status: 500 },
+      );
+    }
+
+    // Note: Supabase Auth user deletion would need to be done separately
+    // via the Supabase admin SDK or dashboard. The profile deletion
+    // cleans up Fable-owned data while preserving the auth session.
+
     return NextResponse.json({ ok: true }, { status: 200 });
   } catch (error) {
     if (error instanceof AuthorizationError) {

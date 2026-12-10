@@ -140,6 +140,7 @@ export async function uploadGeneratedCharacterImage(
 export async function uploadGuestCharacterImage(
   userId: string | null,
   file: File,
+  guestSessionId?: string,
 ): Promise<{ url: string; guestSessionId: string }> {
   if (!isSupabaseConfigured()) {
     throw new MediaError("Image storage is not configured yet.", 503);
@@ -163,11 +164,11 @@ export async function uploadGuestCharacterImage(
 
   const supabase = await createClient();
 
-  // Generate a guest session ID (random UUID stored in DB with expiry)
-  const guestSessionId = randomUUID();
+  // Use provided guestSessionId, or generate a new one
+  const sessionId = guestSessionId ?? randomUUID();
 
   // Upload under guest-{sessionId}/ prefix
-  const path = `guest-${guestSessionId}/${randomUUID()}.${extension}`;
+  const path = `guest-${sessionId}/${randomUUID()}.${extension}`;
 
   const { error } = await supabase.storage
     .from("character-images")
@@ -184,7 +185,7 @@ export async function uploadGuestCharacterImage(
 
   const { data } = supabase.storage.from("character-images").getPublicUrl(path);
 
-  return { url: data.publicUrl, guestSessionId };
+  return { url: data.publicUrl, guestSessionId: sessionId };
 }
 
 export { uploadImageBuffer };

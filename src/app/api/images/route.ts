@@ -119,6 +119,7 @@ export async function POST(request: Request) {
         const { url, guestSessionId: returnedSessionId } = await uploadGuestCharacterImage(
           null,
           file,
+          guestSessionId, // Pass cookie-based session ID for correct storage path
         );
 
         // Update the in-memory rate limit store with the returned session ID

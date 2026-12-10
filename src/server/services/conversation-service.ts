@@ -118,23 +118,6 @@ export async function ensureConversationForCharacter(
   characterId: string,
 ): Promise<Conversation> {
   const supabase = await createClient();
-  const { data: existing } = await supabase
-    .from("conversations")
-    .select("id")
-    .eq("character_id", characterId)
-    .eq("creator_id", userId)
-    .limit(1)
-    .maybeSingle();
-
-  if (existing) {
-    const conversation = await loadConversation(userId, existing.id);
-
-    if (!conversation) {
-      throw new Error("Could not load the conversation.");
-    }
-
-    return conversation;
-  }
 
   const { data: created, error } = await supabase
     .from("conversations")
