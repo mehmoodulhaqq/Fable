@@ -50,12 +50,12 @@ export default async function HomePage({
     ? `Explore characters from ${activeCategory.name.toLowerCase()} stories.`
     : sort === "trending"
       ? "Meet the characters people are talking to right now."
-      : "Find fascinating personalities, start conversations, and create your own stories.";
+      : "Find fascinating personalities, explore different worlds, and create conversations that go wherever your imagination takes you.";
 
   return (
-    <main className="mx-auto w-full max-w-[1440px] space-y-10 px-4 pb-12 sm:px-6 sm:pb-16 lg:space-y-14 lg:px-8">
+    <main className="mx-auto w-full max-w-[1440px] space-y-7 px-3 pb-10 sm:space-y-10 sm:px-6 sm:pb-16 lg:space-y-14 lg:px-8">
       {/* Hero */}
-      <section className="relative isolate overflow-hidden rounded-[2rem] border border-border/70 bg-surface shadow-2xl shadow-black/10">
+      <section className="relative isolate overflow-hidden rounded-[1.5rem] border border-border/70 bg-surface shadow-2xl shadow-black/10 sm:rounded-[2rem]">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -right-24 -top-32 -z-10 h-[26rem] w-[26rem] rounded-full bg-primary/20 blur-[110px]"
@@ -73,28 +73,28 @@ export default async function HomePage({
           className="pointer-events-none absolute right-[15%] top-[22%] -z-10 h-28 w-28 rounded-full border border-primary/10"
         />
 
-        <div className="relative max-w-3xl px-6 py-12 sm:px-10 sm:py-16 lg:px-14 lg:py-20">
-          <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary backdrop-blur">
+        <div className="relative max-w-3xl px-5 py-7 sm:px-10 sm:py-16 lg:px-14 lg:py-20">
+          <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1.5 text-[11px] font-semibold text-primary backdrop-blur sm:mb-6 sm:px-3.5 sm:py-2 sm:text-xs">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
             Your next conversation starts here
           </div>
 
-          <h1 className="max-w-2xl text-balance text-4xl font-bold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
+          <h1 className="max-w-2xl text-balance text-3xl font-bold leading-[1.1] tracking-tight sm:text-5xl sm:leading-[1.08] lg:text-6xl">
             Stories are better when you're{" "}
             <span className="bg-linear-to-r from-primary to-accent bg-clip-text text-transparent">
               part of them.
             </span>
           </h1>
 
-          <p className="mt-6 max-w-xl text-pretty text-sm leading-7 text-muted sm:text-base sm:leading-8">
+          <p className="mt-3 max-w-xl text-pretty text-sm leading-6 text-muted sm:mt-6 sm:text-base sm:leading-8">
             Discover unique AI characters, explore different worlds, and
             create conversations that go wherever your imagination takes you.
           </p>
 
-          <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="mt-5 flex flex-col gap-2.5 sm:mt-9 sm:flex-row sm:items-center sm:gap-3">
             <Link
               href="#discover"
-              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-primary px-7 text-sm font-semibold text-primary-contrast shadow-lg shadow-primary/20 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/25 active:scale-[0.98]"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-primary-contrast shadow-lg shadow-primary/20 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/25 active:scale-[0.98] sm:min-h-12 sm:px-7"
             >
               Explore characters
               <span aria-hidden="true">↗</span>
@@ -102,14 +102,14 @@ export default async function HomePage({
 
             <Link
               href="/characters/new"
-              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-border bg-background/60 px-7 text-sm font-semibold text-foreground backdrop-blur transition-colors hover:border-primary/40 hover:bg-surface-raised"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-border bg-background/60 px-6 text-sm font-semibold text-foreground backdrop-blur transition-colors hover:border-primary/40 hover:bg-surface-raised sm:min-h-12 sm:px-7"
             >
               <span aria-hidden="true" className="text-primary">＋</span>
               Create a character
             </Link>
           </div>
 
-          <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-border/60 pt-6 text-xs font-medium text-muted sm:text-sm">
+          <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border/60 pt-4 text-[11px] font-medium text-muted sm:mt-10 sm:gap-x-6 sm:gap-y-3 sm:pt-6 sm:text-sm">
             <span className="inline-flex items-center gap-2">
               <span className="h-1.5 w-1.5 rounded-full bg-primary" />
               Discover new personalities
@@ -123,9 +123,12 @@ export default async function HomePage({
       </section>
 
       {/* Discovery */}
-      <section id="discover" className="scroll-mt-24 space-y-8 lg:space-y-10">
+      <section
+        id="discover"
+        className="scroll-mt-24 space-y-6 sm:space-y-8 lg:space-y-10"
+      >
         <header className="max-w-2xl">
-          <p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-primary">
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.2em] text-primary sm:mb-3 sm:text-xs">
             Character discovery
           </p>
 
@@ -133,13 +136,13 @@ export default async function HomePage({
             Find someone interesting.
           </h2>
 
-          <p className="mt-3 text-sm leading-7 text-muted sm:text-base">
+          <p className="mt-2 text-sm leading-6 text-muted sm:mt-3 sm:leading-7 sm:text-base">
             Search, browse categories, and discover characters worth getting
             to know.
           </p>
         </header>
 
-        <div className="rounded-3xl border border-border/70 bg-surface/60 p-3 shadow-lg shadow-black/5 backdrop-blur-sm sm:p-5">
+        <div className="rounded-3xl border border-border/70 bg-surface/60 p-2.5 shadow-lg shadow-black/5 backdrop-blur-sm sm:p-5">
           <DiscoverySearch
             categories={categories}
             activeCategory={activeCategory?.id ?? null}
@@ -148,11 +151,11 @@ export default async function HomePage({
         </div>
 
         {/* Results heading */}
-        <div className="flex flex-col gap-4 border-b border-border/70 pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-3 border-b border-border/70 pb-4 sm:flex-row sm:items-end sm:justify-between sm:gap-4 sm:pb-5">
           <div className="min-w-0">
             <div className="mb-2 flex items-center gap-2">
               <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary sm:text-xs">
                 {sort === "trending" ? "Popular right now" : "Explore"}
               </span>
             </div>
