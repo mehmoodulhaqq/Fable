@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EmptyState } from "@/components/feedback-states";
-import { ROUTES } from "@/lib/constants";
+import { GuestChatsList } from "@/features/conversations/guest-chat-client";
+import { getDiscoveryCharacters } from "@/server/services/discovery-service";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/server/security/authorization";
 import {
@@ -18,19 +19,21 @@ export default async function ChatsPage() {
   const user = await getCurrentUser().catch(() => null);
 
   if (!user) {
+    const publicCharacters = await getDiscoveryCharacters();
+    const characterNames = Object.fromEntries(
+      publicCharacters.map((character) => [character.id, character.name]),
+    );
+
     return (
-      <EmptyState
-        title="Sign in to view your chats"
-        description="Your conversations will appear here once you are signed in."
-        action={
-          <Link
-            href={ROUTES.home}
-            className="inline-flex min-h-10 items-center rounded-full bg-primary px-4 text-sm font-medium text-primary-contrast transition-colors hover:bg-primary/90"
-          >
-            Back to Home
-          </Link>
-        }
-      />
+      <section className="mx-auto w-full max-w-3xl p-4 sm:p-6 lg:p-8">
+        <header className="mb-6">
+          <h1 className="text-2xl font-semibold tracking-tight">Chats</h1>
+          <p className="text-sm text-muted/70">
+            Every conversation you are part of, newest first.
+          </p>
+        </header>
+        <GuestChatsList characterNames={characterNames} />
+      </section>
     );
   }
 
@@ -38,10 +41,12 @@ export default async function ChatsPage() {
 
   if (conversations.length === 0) {
     return (
-      <EmptyState
-        title="No conversations yet"
-        description="Start a chat from any character and it will appear here."
-      />
+      <section className="mx-auto max-w-3xl p-4 sm:p-6 lg:p-8">
+        <EmptyState
+          title="No conversations yet"
+          description="Start a chat from any character and it will appear here."
+        />
+      </section>
     );
   }
 
@@ -61,13 +66,13 @@ export default async function ChatsPage() {
   }
 
   return (
-    <div className="grid gap-5">
-      <div className="grid gap-0.5">
+    <section className="mx-auto w-full max-w-3xl p-4 sm:p-6 lg:p-8">
+      <header className="mb-6">
         <h1 className="text-2xl font-semibold tracking-tight">Chats</h1>
-        <p className="text-sm text-muted">
+        <p className="text-sm text-muted/70">
           Every conversation you are part of, newest first.
         </p>
-      </div>
+      </header>
 
       <ul className="grid gap-2.5">
         {conversations.map((conversation) => {
@@ -78,11 +83,10 @@ export default async function ChatsPage() {
             <li key={conversation.id}>
               <Link
                 href={`/characters/${conversation.characterId}/chat/${conversation.id}`}
-                className="grid gap-1 rounded-2xl border border-line bg-surface p-4 transition-colors hover:border-primary/50 hover:bg-surface-raised"
+                className="grid gap-1 rounded-lg border border-border bg-surface p-4 transition-colors hover:border-primary/50 hover:bg-surface-raised"
               >
                 <span className="text-sm font-semibold text-foreground">
-                  {characterNames.get(conversation.characterId) ??
-                    "A character"}
+                  {characterNames.get(conversation.characterId) ?? "A character"}
                 </span>
                 <span className="text-xs text-muted">
                   {conversation.messages.length} message
@@ -94,6 +98,6 @@ export default async function ChatsPage() {
           );
         })}
       </ul>
-    </div>
+    </section>
   );
 }

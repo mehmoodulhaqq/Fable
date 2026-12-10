@@ -3,6 +3,7 @@ import { isSupabaseConfigured, createClient } from "@/lib/supabase/server";
 import { DISPLAY_NAME_MAX_LENGTH } from "@/lib/constants";
 import { normalizeText } from "@/lib/validation";
 import {
+  migrateGuestConversations,
   migrateGuestData,
   migrateGuestImages,
   sanitizeInterests,
@@ -35,10 +36,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid request." }, { status: 400 });
     }
 
-    const { displayName, interests, guestSessionId } = guest as {
+    const { displayName, interests, guestSessionId, conversations } = guest as {
       displayName?: unknown;
       interests?: unknown;
       guestSessionId?: unknown;
+      conversations?: unknown;
     };
 
     if (displayName !== undefined && typeof displayName !== "string") {
@@ -72,15 +74,29 @@ export async function POST(request: Request) {
     });
 
     // Migrate guest images if this was a guest registration
-    if (migrateResult.updated && migrateResult.profile.displayName.length > 0 && guestSessionId) {
-      const migrationResult = await migrateGuestImages(
-        user.id,
-        guestSessionId as string,
-      );
-      // Append migration details to the result
+    if (
+      migrateResult.updated &&
+      migrateResult.profile.displayName.length > 0 &&
+      typeof guestSessionId === "string"
+    ) {
+      const migrationResult = await migrateGuestImages(user.id, guestSessionId);
       if (migrationResult.details) {
-        migrateResult.details = migrationResult.details;
+        migrateResult.details = [
+          ...(migrateResult.details ?? []),
+          ...migrationResult.details,
+        ];
       }
+    }
+
+    // Migrate guest chat history so signing in never loses conversations.
+    if (conversations !== undefined) {
+      const chatMigration = await migrateGuestConversations(user.id, conversations);
+      migrateResult.details = [
+        ...(migrateResult.details ?? []),
+        ...chatMigration.details,
+        `${chatMigration.migrated} guest conversation(s) migrated.`,
+      ];
+      migrateResult.conversationsMigrated = chatMigration.migrated;
     }
 
     return NextResponse.json(migrateResult);

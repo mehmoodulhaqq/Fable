@@ -1,27 +1,22 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type ChangeEvent, type FormEvent } from "react";
-import { Button, TextArea, TextField } from "@/components/form-controls";
-import { ImageGrid } from "@/components/image-grid";
-import {
-  CHARACTER_DEFINITION_MAX_LENGTH,
-  CHARACTER_DESCRIPTION_MAX_LENGTH,
-  CHARACTER_GREETING_MAX_LENGTH,
-  CHARACTER_IMAGE_MAX_BYTES,
-  CHARACTER_IMAGE_PROMPT_MAX_LENGTH,
-  CHARACTER_NAME_MAX_LENGTH,
-  CHARACTER_SPEAKING_STYLE_MAX_LENGTH,
-  CHARACTER_TAGLINE_MAX_LENGTH,
-} from "@/lib/constants";
+import { useState, type FormEvent } from "react";
+
+import { Button, TextField, TextArea } from "@/components/form-controls";
 import { cn } from "@/lib/utils";
-
-export interface CategoryOption {
-  id: string;
-  name: string;
-}
-
-export type CharacterVisibility = "public" | "private";
+import {
+  CHARACTER_NAME_MAX_LENGTH,
+  CHARACTER_TAGLINE_MAX_LENGTH,
+  CHARACTER_DESCRIPTION_MAX_LENGTH,
+  CHARACTER_DEFINITION_MAX_LENGTH,
+  CHARACTER_SPEAKING_STYLE_MAX_LENGTH,
+  CHARACTER_IMAGE_PROMPT_MAX_LENGTH,
+  CHARACTER_GREETING_MAX_LENGTH,
+  ONBOARDING_STEPS,
+} from "@/lib/constants";
+import { CategoryOption, CharacterVisibility } from "@/types/domain";
+import { ImageGrid } from "@/features/characters/imagine-workflow";
 
 export interface CharacterEditorValues {
   id: string;
@@ -135,7 +130,7 @@ function useImageStudio(initialAppearance = "", initialAvatar: string | null) {
   }
 
   async function uploadFile(file: File): Promise<boolean> {
-    if (file.size > CHARACTER_IMAGE_MAX_BYTES) {
+    if (file.size > 5 * 1024 * 1024) {
       setError("Images must be 5 MB or smaller.");
       return false;
     }
@@ -200,7 +195,7 @@ function ImageActions({
   studio: ReturnType<typeof useImageStudio>;
   disabled?: boolean;
 }) {
-  function handleUpload(event: ChangeEvent<HTMLInputElement>) {
+  function handleUpload(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
 
@@ -220,12 +215,7 @@ function ImageActions({
         >
           Generate four variations
         </Button>
-        <label
-          className={cn(
-            uploadLabelClasses,
-            (studio.uploading || studio.generating) && "opacity-50",
-          )}
-        >
+        <label className={cn(uploadLabelClasses, (studio.uploading || studio.generating) && "opacity-50")}>
           {studio.uploading ? "Uploading…" : "Upload an image"}
           <input
             type="file"
@@ -237,7 +227,7 @@ function ImageActions({
         </label>
       </div>
       {studio.error ? (
-        <p role="alert" className="text-xs text-danger">
+        <p role="alert" className="text-xs text-destructive">
           {studio.error}
         </p>
       ) : null}
@@ -254,11 +244,7 @@ function VisibilityPicker({
   onChange: (value: CharacterVisibility) => void;
   error?: string;
 }) {
-  const options: {
-    value: CharacterVisibility;
-    label: string;
-    description: string;
-  }[] = [
+  const options: { value: CharacterVisibility; label: string; description: string }[] = [
     {
       value: "public",
       label: "Public",
@@ -300,7 +286,7 @@ function VisibilityPicker({
         </label>
       ))}
       {error ? (
-        <p role="alert" className="text-xs text-danger">
+        <p role="alert" className="text-xs text-destructive">
           {error}
         </p>
       ) : null}
@@ -398,7 +384,7 @@ export function CreateCharacterWizard({
     }
 
     setErrors({});
-    setStep((current) => Math.min(5, current + 1));
+    setStep((current) => Math.min(ONBOARDING_STEPS, current + 1));
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -477,223 +463,224 @@ export function CreateCharacterWizard({
   }
 
   return (
-    <div className="grid gap-5">
-      <div className="flex items-center justify-between gap-3">
-        <div className="grid gap-0.5">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Create character
-          </h1>
-          <p className="text-sm text-muted">
-            Step {step} of 5 · {WIZARD_STEPS[step - 1]}
-          </p>
-        </div>
-      </div>
-
-      <ol aria-label="Creation progress" className="flex gap-1.5">
-        {WIZARD_STEPS.map((label, index) => (
-          <li
-            key={label}
-            aria-current={index + 1 === step ? "step" : undefined}
-            className={cn(
-              "h-1.5 flex-1 rounded-full",
-              index + 1 <= step ? "bg-primary" : "bg-surface-raised",
-            )}
-          >
-            <span className="sr-only">{label}</span>
-          </li>
-        ))}
-      </ol>
-
-      <form onSubmit={handleSubmit} className="grid gap-5">
-        {step === 1 ? (
-          <TextField
-            label="Character name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            maxLength={CHARACTER_NAME_MAX_LENGTH}
-            error={errors.name}
-            autoComplete="off"
-            required
-            autoFocus
-          />
-        ) : null}
-
-        {step === 2 ? (
-          <div className="grid gap-3">
-            <TextArea
-              label="Visual appearance"
-              hint="Describe the character's look, style and mood. This is only used to create the portrait."
-              value={studio.appearance}
-              onChange={(event) => studio.setAppearance(event.target.value)}
-              maxLength={CHARACTER_IMAGE_PROMPT_MAX_LENGTH}
-              rows={4}
-              autoFocus
-            />
-            <ImageActions studio={studio} />
-          </div>
-        ) : null}
-
-        {step === 3 ? (
-          <div className="grid gap-3">
-            {studio.images.length > 0 ? (
-              <ImageGrid
-                images={studio.images}
-                selectedUrl={studio.selectedImage}
-                onSelect={studio.setSelectedImage}
-              />
-            ) : (
-              <div className="rounded-2xl border border-dashed border-line p-6 text-center text-sm text-muted">
-                No portrait yet. Generate or upload one, or continue and add
-                one later.
-              </div>
-            )}
-            <ImageActions studio={studio} />
-            <p className="text-xs leading-relaxed text-muted">
-              Four variations come from the same description. Pick your
-              favourite, or regenerate.
+    <section className="max-w-2xl mx-auto p-6 sm:p-8 lg:p-8">
+      <div className="grid gap-5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              Create character
+            </h1>
+            <p className="text-sm text-muted">
+              Step {step} of {ONBOARDING_STEPS} · {WIZARD_STEPS[step - 1]}
             </p>
           </div>
-        ) : null}
+        </div>
 
-        {step === 4 ? (
-          <div className="grid gap-5">
-            <div className="grid gap-2">
-              <div className="flex items-baseline justify-between gap-3">
-                <h2 className="text-sm font-semibold text-foreground">
-                  Greetings
-                </h2>
-                <span className="text-xs text-muted">
-                  {greetings.length} added
-                </span>
-              </div>
-              <p className="text-xs leading-relaxed text-muted">
-                New chats can open with one of these. Add as many as you like.
-              </p>
-              {greetings.map((greeting, index) => (
-                <div key={index} className="grid gap-1">
-                  <TextArea
-                    label={`Greeting ${index + 1}`}
-                    value={greeting}
-                    onChange={(event) =>
-                      updateGreeting(index, event.target.value)
-                    }
-                    maxLength={CHARACTER_GREETING_MAX_LENGTH}
-                    rows={2}
-                  />
-                  {greetings.length > 1 ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="justify-self-start"
-                      onClick={() =>
-                        setGreetings((current) =>
-                          current.filter((_, position) => position !== index),
-                        )
-                      }
-                    >
-                      Remove greeting
-                    </Button>
-                  ) : null}
-                </div>
-              ))}
-              {errors.greetings ? (
-                <p role="alert" className="text-xs text-danger">
-                  {errors.greetings}
-                </p>
-              ) : null}
-              <Button
-                variant="secondary"
-                size="sm"
-                className="justify-self-start"
-                onClick={() => setGreetings((current) => [...current, ""])}
-              >
-                Add greeting
-              </Button>
-            </div>
+        <ol aria-label="Creation progress" className="flex gap-1.5">
+          {WIZARD_STEPS.map((label, index) => (
+            <li
+              key={label}
+              aria-current={index + 1 === step ? "step" : undefined}
+              className={cn(
+                "h-1.5 flex-1 rounded-full",
+                index + 1 <= step ? "bg-primary" : "bg-surface-raised",
+              )}
+            >
+              <span className="sr-only">{label}</span>
+            </li>
+          ))}
+        </ol>
 
-            <VisibilityPicker
-              value={visibility}
-              onChange={setVisibility}
-              error={errors.visibility}
-            />
-
-            <CategoryPicker
-              categories={categories}
-              selectedIds={categoryIds}
-              onToggle={toggleCategory}
-            />
-          </div>
-        ) : null}
-
-        {step === 5 ? (
-          <div className="grid gap-4">
+        <form onSubmit={handleSubmit} className="grid gap-5">
+          {step === 1 ? (
             <TextField
-              label="Tagline"
-              hint="A short line for character cards."
-              value={tagline}
-              onChange={(event) => setTagline(event.target.value)}
-              maxLength={CHARACTER_TAGLINE_MAX_LENGTH}
-              error={errors.tagline}
+              label="Character name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={CHARACTER_NAME_MAX_LENGTH}
+              error={errors.name}
               autoComplete="off"
               required
+              autoFocus
             />
-            <TextArea
-              label="Description"
-              hint="Public background shown on the character's profile."
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              maxLength={CHARACTER_DESCRIPTION_MAX_LENGTH}
-              error={errors.description}
-              rows={4}
-              required
-            />
-            <TextArea
-              label="Character definition"
-              hint="Private AI instructions: identity, personality, background, motivations and behaviour."
-              value={definition}
-              onChange={(event) => setDefinition(event.target.value)}
-              maxLength={CHARACTER_DEFINITION_MAX_LENGTH}
-              error={errors.definition}
-              rows={6}
-              required
-            />
-            <TextArea
-              label="Speaking style"
-              hint="How they communicate: tone, vocabulary, rhythm and catchphrases."
-              value={speakingStyle}
-              onChange={(event) => setSpeakingStyle(event.target.value)}
-              maxLength={CHARACTER_SPEAKING_STYLE_MAX_LENGTH}
-              error={errors.speakingStyle}
-              rows={4}
-              required
-            />
-          </div>
-        ) : null}
+          ) : null}
 
-        {formError ? (
-          <p role="alert" className="text-sm text-danger">
-            {formError}
-          </p>
-        ) : null}
+          {step === 2 ? (
+            <div className="grid gap-3">
+              <TextArea
+                label="Visual appearance"
+                hint="Describe the character's look, style and mood. This is only used to create the portrait."
+                value={studio.appearance}
+                onChange={(event) => studio.setAppearance(event.target.value)}
+                maxLength={CHARACTER_IMAGE_PROMPT_MAX_LENGTH}
+                rows={4}
+              />
+              <ImageActions studio={studio} />
+            </div>
+          ) : null}
 
-        <div className="flex items-center justify-between gap-2">
-          <Button
-            variant="secondary"
-            onClick={goBack}
-            disabled={step === 1 || submitting}
-          >
-            Back
-          </Button>
-          {step < 5 ? (
-            <Button onClick={goNext}>Continue</Button>
-          ) : (
-            <Button type="submit" loading={submitting}>
-              Create character
+          {step === 3 ? (
+            <div className="grid gap-3">
+              {studio.images.length > 0 ? (
+                <ImageGrid
+                  images={studio.images}
+                  selectedUrl={studio.selectedImage}
+                  onSelect={studio.setSelectedImage}
+                />
+              ) : (
+                <div className="rounded-2xl border border-dashed border-line p-6 text-center text-sm text-muted">
+                  No portrait yet. Generate or upload one, or continue and add
+                  one later.
+                </div>
+              )}
+              <ImageActions studio={studio} />
+              <p className="text-xs leading-relaxed text-muted">
+                Four variations come from the same description. Pick your
+                favourite, or regenerate.
+              </p>
+            </div>
+          ) : null}
+
+          {step === 4 ? (
+            <div className="grid gap-5">
+              <div className="grid gap-2">
+                <div className="flex items-baseline justify-between gap-3">
+                  <h2 className="text-sm font-semibold text-foreground">
+                    Greetings
+                  </h2>
+                  <span className="text-xs text-muted">
+                    {greetings.length} added
+                  </span>
+                </div>
+                <p className="text-xs leading-relaxed text-muted">
+                  New chats can open with one of these. Add as many as you like.
+                </p>
+                {greetings.map((greeting, index) => (
+                  <div key={index} className="grid gap-1">
+                    <TextArea
+                      label={`Greeting ${index + 1}`}
+                      value={greeting}
+                      onChange={(event) =>
+                        updateGreeting(index, event.target.value)
+                      }
+                      maxLength={CHARACTER_GREETING_MAX_LENGTH}
+                      rows={2}
+                    />
+                    {greetings.length > 1 ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="justify-self-start"
+                        onClick={() =>
+                          setGreetings((current) =>
+                            current.filter((_, position) => position !== index),
+                          )
+                        }
+                      >
+                        Remove greeting
+                      </Button>
+                    ) : null}
+                  </div>
+                ))}
+                {errors.greetings ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    {errors.greetings}
+                  </p>
+                ) : null}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="justify-self-start"
+                  onClick={() => setGreetings((current) => [...current, ""])}
+                >
+                  Add greeting
+                </Button>
+              </div>
+
+              <VisibilityPicker
+                value={visibility}
+                onChange={setVisibility}
+                error={errors.visibility}
+              />
+
+              <CategoryPicker
+                categories={categories}
+                selectedIds={categoryIds}
+                onToggle={toggleCategory}
+              />
+            </div>
+          ) : null}
+
+          {step === 5 ? (
+            <div className="grid gap-4">
+              <TextField
+                label="Tagline"
+                hint="A short line for character cards."
+                value={tagline}
+                onChange={(event) => setTagline(event.target.value)}
+                maxLength={CHARACTER_TAGLINE_MAX_LENGTH}
+                error={errors.tagline}
+                autoComplete="off"
+                required
+              />
+              <TextArea
+                label="Description"
+                hint="Public background shown on the character's profile."
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                maxLength={CHARACTER_DESCRIPTION_MAX_LENGTH}
+                error={errors.description}
+                rows={4}
+                required
+              />
+              <TextArea
+                label="Character definition"
+                hint="Private AI instructions: identity, personality, background, motivations and behaviour."
+                value={definition}
+                onChange={(event) => setDefinition(event.target.value)}
+                maxLength={CHARACTER_DEFINITION_MAX_LENGTH}
+                error={errors.definition}
+                rows={6}
+                required
+              />
+              <TextArea
+                label="Speaking style"
+                hint="How they communicate: tone, vocabulary, rhythm and catchphrases."
+                value={speakingStyle}
+                onChange={(event) => setSpeakingStyle(event.target.value)}
+                maxLength={CHARACTER_SPEAKING_STYLE_MAX_LENGTH}
+                error={errors.speakingStyle}
+                rows={4}
+                required
+              />
+            </div>
+          ) : null}
+
+          {formError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {formError}
+            </p>
+          ) : null}
+
+          <div className="flex items-center justify-between gap-2">
+            <Button
+              variant="secondary"
+              onClick={goBack}
+              disabled={step === 1 || submitting}
+            >
+              Back
             </Button>
-          )}
-        </div>
-      </form>
-    </div>
+            {step < ONBOARDING_STEPS ? (
+              <Button onClick={goNext}>Continue</Button>
+            ) : (
+              <Button type="submit" loading={submitting}>
+                Create character
+              </Button>
+            )}
+          </div>
+        </form>
+      </div>
+    </section>
   );
 }
 
@@ -787,158 +774,160 @@ export function CharacterEditor({
   }
 
   return (
-    <div className="grid gap-5">
-      <div className="grid gap-0.5">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Edit character
-        </h1>
-        <p className="text-sm text-muted">
-          Everything about your character in one place.
-        </p>
-      </div>
+    <section className="max-w-2xl mx-auto p-6 sm:p-8 lg:p-8">
+      <div className="grid gap-5">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            Edit character
+          </h1>
+          <p className="text-sm text-muted">
+            Everything about your character in one place.
+          </p>
+        </div>
 
-      <form onSubmit={handleSubmit} className="grid gap-6">
-        <section className="grid gap-3">
-          <h2 className="text-sm font-semibold text-foreground">
-            Character name
-          </h2>
-          <TextField
-            label="Name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            maxLength={CHARACTER_NAME_MAX_LENGTH}
-            error={errors.name}
-            autoComplete="off"
-            required
-          />
-        </section>
-
-        <section className="grid gap-3">
-          <h2 className="text-sm font-semibold text-foreground">
-            Profile picture
-          </h2>
-          {studio.images.length > 0 ? (
-            <ImageGrid
-              images={studio.images}
-              selectedUrl={studio.selectedImage}
-              onSelect={studio.setSelectedImage}
+        <form onSubmit={handleSubmit} className="grid gap-6">
+          <section className="grid gap-3">
+            <h2 className="text-sm font-semibold text-foreground">
+              Character name
+            </h2>
+            <TextField
+              label="Name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={CHARACTER_NAME_MAX_LENGTH}
+              error={errors.name}
+              autoComplete="off"
+              required
             />
-          ) : null}
-          <TextArea
-            label="Describe the look"
-            hint="Used to regenerate four portrait variations."
-            value={studio.appearance}
-            onChange={(event) => studio.setAppearance(event.target.value)}
-            maxLength={CHARACTER_IMAGE_PROMPT_MAX_LENGTH}
-            rows={3}
-          />
-          <ImageActions studio={studio} />
-        </section>
+          </section>
 
-        <section className="grid gap-3">
-          <h2 className="text-sm font-semibold text-foreground">Greetings</h2>
-          {greetings.map((greeting, index) => (
-            <div key={index} className="grid gap-1">
-              <TextArea
-                label={`Greeting ${index + 1}`}
-                value={greeting}
-                onChange={(event) =>
-                  updateGreeting(index, event.target.value)
-                }
-                maxLength={CHARACTER_GREETING_MAX_LENGTH}
-                rows={2}
+          <section className="grid gap-3">
+            <h2 className="text-sm font-semibold text-foreground">
+              Profile picture
+            </h2>
+            {studio.images.length > 0 ? (
+              <ImageGrid
+                images={studio.images}
+                selectedUrl={studio.selectedImage}
+                onSelect={studio.setSelectedImage}
               />
-              {greetings.length > 1 ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="justify-self-start"
-                  onClick={() =>
-                    setGreetings((current) =>
-                      current.filter((_, position) => position !== index),
-                    )
+            ) : null}
+            <TextArea
+              label="Describe the look"
+              hint="Used to regenerate four portrait variations."
+              value={studio.appearance}
+              onChange={(event) => studio.setAppearance(event.target.value)}
+              maxLength={CHARACTER_IMAGE_PROMPT_MAX_LENGTH}
+              rows={3}
+            />
+            <ImageActions studio={studio} />
+          </section>
+
+          <section className="grid gap-3">
+            <h2 className="text-sm font-semibold text-foreground">Greetings</h2>
+            {greetings.map((greeting, index) => (
+              <div key={index} className="grid gap-1">
+                <TextArea
+                  label={`Greeting ${index + 1}`}
+                  value={greeting}
+                  onChange={(event) =>
+                    updateGreeting(index, event.target.value)
                   }
-                >
-                  Remove greeting
-                </Button>
-              ) : null}
-            </div>
-          ))}
-          {errors.greetings ? (
-            <p role="alert" className="text-xs text-danger">
-              {errors.greetings}
+                  maxLength={CHARACTER_GREETING_MAX_LENGTH}
+                  rows={2}
+                />
+                {greetings.length > 1 ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="justify-self-start"
+                    onClick={() =>
+                      setGreetings((current) =>
+                        current.filter((_, position) => position !== index),
+                      )
+                    }
+                  >
+                    Remove greeting
+                  </Button>
+                ) : null}
+              </div>
+            ))}
+            {errors.greetings ? (
+              <p role="alert" className="text-xs text-destructive">
+                {errors.greetings}
+              </p>
+            ) : null}
+            <Button
+              variant="secondary"
+              size="sm"
+              className="justify-self-start"
+              onClick={() => setGreetings((current) => [...current, ""])}
+            >
+              Add greeting
+            </Button>
+            <VisibilityPicker
+              value={visibility}
+              onChange={setVisibility}
+              error={errors.visibility}
+            />
+            <CategoryPicker
+              categories={categories}
+              selectedIds={categoryIds}
+              onToggle={toggleCategory}
+            />
+          </section>
+
+          <section className="grid gap-4">
+            <h2 className="text-sm font-semibold text-foreground">Details</h2>
+            <TextField
+              label="Tagline"
+              value={tagline}
+              onChange={(event) => setTagline(event.target.value)}
+              maxLength={CHARACTER_TAGLINE_MAX_LENGTH}
+              error={errors.tagline}
+              autoComplete="off"
+              required
+            />
+            <TextArea
+              label="Description"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              maxLength={CHARACTER_DESCRIPTION_MAX_LENGTH}
+              error={errors.description}
+              rows={4}
+              required
+            />
+            <TextArea
+              label="Character definition"
+              value={definition}
+              onChange={(event) => setDefinition(event.target.value)}
+              maxLength={CHARACTER_DEFINITION_MAX_LENGTH}
+              error={errors.definition}
+              rows={6}
+              required
+            />
+            <TextArea
+              label="Speaking style"
+              value={speakingStyle}
+              onChange={(event) => setSpeakingStyle(event.target.value)}
+              maxLength={CHARACTER_SPEAKING_STYLE_MAX_LENGTH}
+              error={errors.speakingStyle}
+              rows={4}
+              required
+            />
+          </section>
+
+          {formError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {formError}
             </p>
           ) : null}
-          <Button
-            variant="secondary"
-            size="sm"
-            className="justify-self-start"
-            onClick={() => setGreetings((current) => [...current, ""])}
-          >
-            Add greeting
+
+          <Button type="submit" loading={saving} className="justify-self-start">
+            Save changes
           </Button>
-          <VisibilityPicker
-            value={visibility}
-            onChange={setVisibility}
-            error={errors.visibility}
-          />
-          <CategoryPicker
-            categories={categories}
-            selectedIds={categoryIds}
-            onToggle={toggleCategory}
-          />
-        </section>
-
-        <section className="grid gap-4">
-          <h2 className="text-sm font-semibold text-foreground">Details</h2>
-          <TextField
-            label="Tagline"
-            value={tagline}
-            onChange={(event) => setTagline(event.target.value)}
-            maxLength={CHARACTER_TAGLINE_MAX_LENGTH}
-            error={errors.tagline}
-            autoComplete="off"
-            required
-          />
-          <TextArea
-            label="Description"
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            maxLength={CHARACTER_DESCRIPTION_MAX_LENGTH}
-            error={errors.description}
-            rows={4}
-            required
-          />
-          <TextArea
-            label="Character definition"
-            value={definition}
-            onChange={(event) => setDefinition(event.target.value)}
-            maxLength={CHARACTER_DEFINITION_MAX_LENGTH}
-            error={errors.definition}
-            rows={6}
-            required
-          />
-          <TextArea
-            label="Speaking style"
-            value={speakingStyle}
-            onChange={(event) => setSpeakingStyle(event.target.value)}
-            maxLength={CHARACTER_SPEAKING_STYLE_MAX_LENGTH}
-            error={errors.speakingStyle}
-            rows={4}
-            required
-          />
-        </section>
-
-        {formError ? (
-          <p role="alert" className="text-sm text-danger">
-            {formError}
-          </p>
-        ) : null}
-
-        <Button type="submit" loading={saving} className="justify-self-start">
-          Save changes
-        </Button>
-      </form>
-    </div>
+        </form>
+      </div>
+    </section>
   );
 }

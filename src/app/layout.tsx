@@ -17,6 +17,9 @@ export const metadata: Metadata = {
   description:
     "Discover, create, and chat with original AI characters on Fable.",
   applicationName: "Fable",
+  icons: {
+    icon: ["/brand/mark.svg"],
+  },
 };
 
 export const viewport: Viewport = {

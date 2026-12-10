@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { EmptyState } from "@/components/feedback-states";
-import { ROUTES } from "@/lib/constants";
+import { SignInPrompt } from "@/features/auth/sign-in-prompt";
 import { getCurrentUser } from "@/server/security/authorization";
 import { GroupWorkflow } from "@/features/groups/group-workflow";
 
@@ -16,17 +14,9 @@ export default async function NewGroupPage() {
 
   if (!user) {
     return (
-      <EmptyState
-        title="Sign in to create a group"
-        description="Groups are available to signed-in users."
-        action={
-          <Link
-            href={ROUTES.home}
-            className="inline-flex min-h-10 items-center rounded-full bg-primary px-4 text-sm font-medium text-primary-contrast transition-colors hover:bg-primary/90"
-          >
-            Back to Home
-          </Link>
-        }
+      <SignInPrompt
+        title="Create a group"
+        description="Groups are shared conversations that live in your account. Sign in with Google to create one — your guest chats move with you too."
       />
     );
   }

@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EmptyState } from "@/components/feedback-states";
-import { ROUTES } from "@/lib/constants";
+import { SignInPrompt } from "@/features/auth/sign-in-prompt";
 import { getCurrentUser } from "@/server/security/authorization";
 import { getCharacterProfile } from "@/server/services/character-service";
 import { listMemoriesForCharacter } from "@/server/services/memory-service";
@@ -21,17 +20,9 @@ export default async function MemoryPage({
 
   if (!user) {
     return (
-      <EmptyState
-        title="Sign in to view memories"
-        description="Memories are available to signed-in users."
-        action={
-          <Link
-            href={ROUTES.home}
-            className="inline-flex min-h-10 items-center rounded-full bg-primary px-4 text-sm font-medium text-primary-contrast transition-colors hover:bg-primary/90"
-          >
-            Back to Home
-          </Link>
-        }
+      <SignInPrompt
+        title="Memories"
+        description="Memory cards are saved to your account. Sign in with Google to see what this character remembers — your guest chats move with you too."
       />
     );
   }

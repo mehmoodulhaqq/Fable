@@ -31,3 +31,10 @@ export interface CreateMenuItem {
   description: string;
   href: string;
 }
+
+export interface CategoryOption {
+  id: string;
+  name: string;
+}
+
+export type CharacterVisibility = "public" | "private";

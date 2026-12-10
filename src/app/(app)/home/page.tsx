@@ -41,31 +41,30 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
     ? `Characters who live in ${activeCategory.name.toLowerCase()} stories.`
     : sort === "trending"
       ? "The characters everyone is talking to."
-      : "New and noteworthy characters to meet.";
+      : "New and noteworthy characters to meet."
 
   return (
-    <div className="grid gap-5">
+    <section className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
       <DiscoverySearch
         categories={categories}
         activeCategory={activeCategory?.id ?? null}
         sort={sort}
       />
 
-      <section aria-labelledby="home-feed-heading" className="grid gap-3">
-        <div className="flex items-end justify-between gap-3">
-          <div className="grid gap-0.5">
-            <h1
-              id="home-feed-heading"
-              className="text-2xl font-semibold tracking-tight"
-            >
-              {title}
-            </h1>
-            <p className="text-sm text-muted">{description}</p>
-          </div>
-        </div>
+      <div className="mt-8 space-y-6">
+        <h1
+          className="text-3xl font-semibold tracking-tight"
+        >
+          {title}
+        </h1>
+        <p
+          className="text-base text-muted/70 leading-relaxed max-w-2xl"
+        >
+          {description}
+        </p>
 
         {characters.length > 0 ? (
-          <div className="grid grid-cols-2 gap-3 sm:gap-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {characters.map((character) => (
               <CharacterCard
                 key={character.id}
@@ -98,7 +97,7 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
             }
           />
         )}
-      </section>
-    </div>
+      </div>
+    </section>
   );
 }

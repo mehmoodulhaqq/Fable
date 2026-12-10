@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { EmptyState } from "@/components/feedback-states";
-import { ROUTES } from "@/lib/constants";
+import { SignInPrompt } from "@/features/auth/sign-in-prompt";
 import { getCurrentUser } from "@/server/security/authorization";
 import { getMyProfile } from "@/server/services/social-service";
 
@@ -16,17 +15,9 @@ export default async function ConnectionsPage() {
 
   if (!user) {
     return (
-      <EmptyState
-        title="Sign in to view connections"
-        description="Your connections are available once you are signed in."
-        action={
-          <Link
-            href={ROUTES.home}
-            className="inline-flex min-h-10 items-center rounded-full bg-primary px-4 text-sm font-medium text-primary-contrast transition-colors hover:bg-primary/90"
-          >
-            Back to Home
-          </Link>
-        }
+      <SignInPrompt
+        title="Connections"
+        description="Followers and following live with your account. Sign in with Google to see them — your guest chats move with you too."
       />
     );
   }

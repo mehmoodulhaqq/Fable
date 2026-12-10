@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { EmptyState } from "@/components/feedback-states";
-import { ROUTES } from "@/lib/constants";
+import { ChatWorkspace } from "@/features/conversations/chat-workspace";
+import { GuestChatView } from "@/features/conversations/guest-chat-client";
 import { getCurrentUser } from "@/server/security/authorization";
 import {
   getCharacterProfile,
@@ -10,7 +9,6 @@ import {
 import {
   getConversation,
 } from "@/server/services/conversation-service";
-import { ChatWorkspace } from "@/features/conversations/chat-workspace";
 
 export const instant = false;
 
@@ -23,29 +21,26 @@ export default async function ChatPage({
 }: PageProps<"/characters/[characterId]/chat/[conversationId]">) {
   const { characterId, conversationId } = await params;
 
+  const character = await getCharacterProfile(characterId);
+  if (!character) {
+    notFound();
+  }
+
   const user = await getCurrentUser().catch(() => null);
 
   if (!user) {
+    if (character.visibility !== "public") {
+      notFound();
+    }
     return (
-      <EmptyState
-        title="Sign in to view this chat"
-        description="Conversations are available to signed-in users."
-        action={
-          <Link
-            href={ROUTES.home}
-            className="inline-flex min-h-10 items-center rounded-full bg-primary px-4 text-sm font-medium text-primary-contrast transition-colors hover:bg-primary/90"
-          >
-            Back to Home
-          </Link>
-        }
-      />
+      <section className="p-4 sm:p-6 lg:p-8">
+        <GuestChatView
+          characterId={characterId}
+          conversationId={conversationId}
+          characterName={character.name}
+        />
+      </section>
     );
-  }
-
-  const character = await getCharacterProfile(characterId);
-
-  if (!character) {
-    notFound();
   }
 
   const conversation = await getConversation(user.id, conversationId);
@@ -55,6 +50,13 @@ export default async function ChatPage({
   }
 
   return (
-    <ChatWorkspace conversation={conversation} characterId={characterId} />
+    <section className="p-4 sm:p-6 lg:p-8">
+      <ChatWorkspace
+        conversation={conversation}
+        characterId={characterId}
+        characterName={character.name}
+        mode="auth"
+      />
+    </section>
   );
 }

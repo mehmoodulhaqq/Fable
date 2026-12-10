@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { EmptyState } from "@/components/feedback-states";
-import { ROUTES } from "@/lib/constants";
+import { SignInPrompt } from "@/features/auth/sign-in-prompt";
 import { getCurrentUser } from "@/server/security/authorization";
 import { getGroup, listGroupMembers } from "@/server/services/group-service";
 
@@ -20,17 +18,9 @@ export default async function GroupPage({
 
   if (!user) {
     return (
-      <EmptyState
-        title="Sign in to view this group"
-        description="Groups are available to signed-in users."
-        action={
-          <Link
-            href={ROUTES.home}
-            className="inline-flex min-h-10 items-center rounded-full bg-primary px-4 text-sm font-medium text-primary-contrast transition-colors hover:bg-primary/90"
-          >
-            Back to Home
-          </Link>
-        }
+      <SignInPrompt
+        title="Group chat"
+        description="Groups live in your account. Sign in with Google to join or create one — your guest chats move with you too."
       />
     );
   }

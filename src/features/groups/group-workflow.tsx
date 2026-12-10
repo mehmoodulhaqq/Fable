@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { Button, TextArea, TextField } from "@/components/form-controls";
+
+import { Button, TextField, TextArea } from "@/components/form-controls";
 
 export function GroupWorkflow() {
   const router = useRouter();
@@ -38,7 +39,7 @@ export function GroupWorkflow() {
 
       const group =
         payload && typeof payload === "object"
-          ? (payload as { group?: { id?: unknown } }).group
+          ? (payload as { group?: { id?: string } }).group
           : undefined;
 
       if (group?.id) {
@@ -52,32 +53,34 @@ export function GroupWorkflow() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="grid gap-5">
-      <div className="grid gap-0.5">
+    <form onSubmit={handleSubmit} className="space-y-6 max-w-sm mx-auto p-6 sm:p-8 lg:p-8 bg-surface rounded-lg border border-border">
+      <div>
         <h1 className="text-2xl font-semibold tracking-tight">
           Create group
         </h1>
-        <p className="text-sm text-muted">
+        <p className="text-sm text-muted/70">
           Groups are for shared conversations with the same people.
         </p>
       </div>
 
-      <TextField
-        label="Name"
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-        maxLength={60}
-        required
-      />
-      <TextArea
-        label="Description"
-        value={description}
-        onChange={(event) => setDescription(event.target.value)}
-        rows={3}
-      />
+      <div className="grid gap-3">
+        <TextField
+          label="Name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          maxLength={60}
+          required
+        />
+        <TextArea
+          label="Description"
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+          rows={3}
+        />
+      </div>
 
       {error ? (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
       ) : null}

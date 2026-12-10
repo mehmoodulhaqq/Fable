@@ -9,21 +9,46 @@ import {
   type Conversation,
 } from "@/server/services/conversation-service";
 import { streamGeminiText } from "@/server/ai/streaming";
-import { buildContext } from "@/server/ai/context-manager";
+import { buildContext, type ConversationTurn } from "@/server/ai/context-manager";
 import { buildPrompt } from "@/server/ai/prompt-builder";
 import {
   AuthorizationError,
-  requireUser,
+  getCurrentUser,
 } from "@/server/security/authorization";
 import { cookies } from "next/headers";
 
 const MAX_MESSAGE_LENGTH = 4000;
+const GUEST_COOKIE = "fable_guest_session";
+const MAX_HISTORY_TURNS = 40;
+
+interface IncomingMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  createdAt: string;
+}
 
 function errorResponse(error: unknown) {
   if (error instanceof AuthorizationError) {
     return NextResponse.json(
       { error: error.message },
       { status: error.status },
+    );
+  }
+
+  const status =
+    error && typeof error === "object" && "status" in error
+      ? (error as { status?: unknown }).status
+      : null;
+
+  if (
+    typeof status === "number" &&
+    status >= 400 &&
+    status <= 599
+  ) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Could not process the chat." },
+      { status },
     );
   }
 
@@ -35,6 +60,39 @@ function errorResponse(error: unknown) {
   );
 }
 
+function parseHistory(value: unknown): IncomingMessage[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const now = new Date().toISOString();
+  return value
+    .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
+    .filter((item) => item.role === "user" || item.role === "assistant")
+    .map((item) => ({
+      id: typeof item.id === "string" ? item.id : crypto.randomUUID(),
+      role: item.role as "user" | "assistant",
+      content:
+        typeof item.content === "string"
+          ? item.content.slice(0, MAX_MESSAGE_LENGTH)
+          : "",
+      createdAt: typeof item.createdAt === "string" ? item.createdAt : now,
+    }))
+    .filter((item) => item.content.trim().length > 0)
+    .slice(-MAX_HISTORY_TURNS);
+}
+
+function toConversation(message: IncomingMessage[]): Conversation {
+  const startedAt = message[0]?.createdAt ?? new Date().toISOString();
+  return {
+    id: crypto.randomUUID(),
+    characterId: "",
+    messages: message,
+    startedAt,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 export async function POST(request: Request) {
   if (!isSupabaseConfigured()) {
     return NextResponse.json(
@@ -44,37 +102,19 @@ export async function POST(request: Request) {
   }
 
   try {
-    // Check for guest session cookie first
-    const cookieStore = await cookies();
-    const guestSessionCookie = cookieStore.get("fable_guest_session");
-
-    let isGuest = false;
-    let userId: string | null = null;
-
-    // Definition and speaking style - accessible only by character creator
-    let definition = "";
-    let speakingStyle = "";
-
-    if (guestSessionCookie) {
-      isGuest = true;
-      userId = null;
-      // Guests cannot access private character definitions/styles
-    } else {
-      try {
-        const user = await requireUser();
-        userId = user.id;
-      } catch (err) {
-        return errorResponse(err instanceof AuthorizationError ? err : new Error("Unauthorized"));
-      }
-    }
-
     const body: unknown = await request.json().catch(() => null);
 
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Invalid request." }, { status: 400 });
     }
 
-    const { characterId, message } = body as Record<string, unknown>;
+    const {
+      characterId,
+      message,
+      sessionId,
+      conversationId,
+      history,
+    } = body as Record<string, unknown>;
 
     if (typeof characterId !== "string" || !characterId.trim()) {
       return NextResponse.json(
@@ -99,6 +139,32 @@ export async function POST(request: Request) {
       );
     }
 
+    // Auth is checked first: an authenticated user must never be treated as a guest
+    // even if a stale guest cookie exists.
+    const user = await getCurrentUser().catch(() => null);
+
+    let isGuest = false;
+    if (!user) {
+      const cookieStore = await cookies();
+      const guestCookie = cookieStore.get(GUEST_COOKIE)?.value;
+      if (!guestCookie) {
+        return NextResponse.json(
+          { error: "You need to sign in or start a guest session." },
+          { status: 401 },
+        );
+      }
+      if (
+        typeof sessionId !== "string" ||
+        sessionId !== guestCookie
+      ) {
+        return NextResponse.json(
+          { error: "Invalid guest session." },
+          { status: 403 },
+        );
+      }
+      isGuest = true;
+    }
+
     const character = await getCharacterProfile(characterId);
 
     if (!character) {
@@ -108,7 +174,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // Guests can only chat with public characters
     if (isGuest && character.visibility !== "public") {
       return NextResponse.json(
         { error: "This character is private and not accessible to guests." },
@@ -116,112 +181,43 @@ export async function POST(request: Request) {
       );
     }
 
-    // For authenticated users, fetch definition/style
-    // (for guests, these remain empty - definition access is via RLS)
-    if (!isGuest) {
-      try {
-        const editable = await getEditableCharacter(userId!, characterId);
+    const previousTurns = isGuest ? parseHistory(history) : [];
+    const turns: ConversationTurn[] = previousTurns.map((turn) => ({
+      role: turn.role,
+      content: turn.content,
+    }));
+    const context = buildContext({ turns });
 
+    let definition = "";
+    let speakingStyle = "";
+
+    if (isGuest) {
+      // Guests never receive private definition/speaking style. Use only public
+      // character information so replies still reflect the character's persona.
+      definition = [
+        `Name: ${character.name}`,
+        character.tagline ? `Tagline: ${character.tagline}` : "",
+        character.description ? `Background: ${character.description}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    } else {
+      try {
+        const editable = user
+          ? await getEditableCharacter(user.id, characterId)
+          : null;
         if (editable) {
           definition = editable.definition;
           speakingStyle = editable.speakingStyle;
         }
       } catch {
-        // definition and speakingStyle remain empty strings
+        // Definition/style stay empty if they cannot be loaded for this user.
       }
     }
 
-    let conversation: Conversation | null = null;
-
-    if (isGuest) {
-      // ===== GUEST FLOW =====
-      // Generate a conversation ID
-      const conversationId = crypto.randomUUID();
-
-      // Build initial conversation object
-      const initialConversation: {
-        id: string;
-        characterId: string;
-        messages: Array<{ id: string; role: "user" | "assistant"; content: string; createdAt: string }>;
-        startedAt: string;
-        updatedAt: string;
-      } = {
-        id: conversationId,
-        characterId,
-        messages: [],
-        startedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-
-      // Add user message
-      initialConversation.messages.push({
-        id: crypto.randomUUID(),
-        role: "user",
-        content: trimmedMessage,
-        createdAt: new Date().toISOString(),
-      });
-
-      // Build prompt - for guests, use empty definition/style
-      const prompt = buildPrompt({
-        definition, // empty string for guests
-        speakingStyle, // empty string for guests
-        message: trimmedMessage,
-        context: buildContext({ turns: [] }), // no prior turns yet
-      });
-
-      const chunks: string[] = [];
-
-      for await (const chunk of streamGeminiText({ prompt })) {
-        chunks.push(chunk.text);
-      }
-
-      const reply = chunks.join("").trim();
-
-      if (!reply) {
-        throw new Error("The AI service returned an empty response.");
-      }
-
-      // Add assistant message
-      initialConversation.messages.push({
-        id: crypto.randomUUID(),
-        role: "assistant",
-        content: reply,
-        createdAt: new Date().toISOString(),
-      });
-
-      // Save conversation to localStorage
-      try {
-        if (typeof localStorage !== "undefined") {
-          localStorage.setItem(
-            `fable.chat.${conversationId}`,
-            JSON.stringify(initialConversation)
-          );
-        }
-      } catch {
-        // localStorage full or unavailable; continue without persistence
-      }
-
-      return NextResponse.json({ conversation: initialConversation });
-    }
-
-    // ===== AUTHENTICATED FLOW =====
-    // Ensure a conversation exists (or create new one - Issue C fix)
-    conversation = await ensureConversationForCharacter(userId!, characterId);
-
-    // Add user message
-    await addUserMessage(userId!, conversation.id, trimmedMessage);
-
-    // AI generation for authenticated users
-    const context = buildContext({ turns: conversation.messages.slice(0, -1) });
-    const prompt = buildPrompt({
-      definition,
-      speakingStyle,
-      message: trimmedMessage,
-      context,
-    });
+    const prompt = buildPrompt({ definition, speakingStyle, message: trimmedMessage, context });
 
     const chunks: string[] = [];
-
     for await (const chunk of streamGeminiText({ prompt })) {
       chunks.push(chunk.text);
     }
@@ -232,11 +228,50 @@ export async function POST(request: Request) {
       throw new Error("The AI service returned an empty response.");
     }
 
-    // Add assistant message
+    const now = new Date().toISOString();
+    const userMessage: IncomingMessage = {
+      id: crypto.randomUUID(),
+      role: "user",
+      content: trimmedMessage,
+      createdAt: now,
+    };
+    const assistantMessage: IncomingMessage = {
+      id: crypto.randomUUID(),
+      role: "assistant",
+      content: reply,
+      createdAt: now,
+    };
+
+    if (isGuest) {
+      // Guest conversations are persisted client-side; the server performs no
+      // DB writes for guests, keeping their data isolated in their own session.
+      const messages = [...previousTurns, userMessage, assistantMessage];
+      const conversation = toConversation(messages);
+      conversation.id =
+        typeof conversationId === "string" && conversationId.length <= 100
+          ? conversationId
+          : conversation.id;
+      conversation.characterId = characterId;
+      return NextResponse.json({ conversation });
+    }
+
+    // Authenticated flow: continue an existing owned conversation when a
+    // conversationId is supplied (retry / continue), otherwise start a new one.
+    const userId = user!.id;
+    const existing =
+      typeof conversationId === "string" && conversationId.trim()
+        ? await getConversation(userId, conversationId)
+        : null;
+
+    const conversation =
+      existing && existing.characterId === characterId
+        ? existing
+        : await ensureConversationForCharacter(userId, characterId);
+
+    await addUserMessage(userId, conversation.id, trimmedMessage);
     await addAssistantMessage(conversation.id, reply);
 
-    // Return updated conversation
-    const finalConversation = await getConversation(userId!, conversation.id);
+    const finalConversation = await getConversation(userId, conversation.id);
     if (!finalConversation) {
       throw new Error("Could not load the conversation.");
     }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { CharacterEditor } from "@/features/characters/character-workflows";
+import { SignInPrompt } from "@/features/auth/sign-in-prompt";
 import { getCurrentUser } from "@/server/security/authorization";
 import { getEditableCharacter } from "@/server/services/character-service";
 import { getDiscoveryCategories } from "@/server/services/discovery-service";
@@ -18,7 +19,12 @@ export default async function EditCharacterPage({
   const user = await getCurrentUser().catch(() => null);
 
   if (!user) {
-    redirect("/");
+    return (
+      <SignInPrompt
+        title="Edit character"
+        description="Only account owners can edit their characters. Sign in with Google to continue — your guest chats move with you too."
+      />
+    );
   }
 
   const character = await getEditableCharacter(user.id, characterId);

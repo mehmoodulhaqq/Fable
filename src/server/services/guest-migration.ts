@@ -3,6 +3,115 @@ import { createClient } from "@/lib/supabase/server";
 import { normalizeText } from "@/lib/validation";
 import type { ProfileSummary } from "@/types/domain";
 
+const MAX_MIGRATED_CONVERSATIONS = 100;
+const MAX_MIGRATED_MESSAGES = 500;
+const MAX_MIGRATED_MESSAGE_LENGTH = 4000;
+
+export interface GuestConversationInput {
+  id?: unknown;
+  characterId?: unknown;
+  messages?: unknown;
+  startedAt?: unknown;
+  updatedAt?: unknown;
+}
+
+interface ValidMessage {
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
+}
+
+/**
+ * Copy local guest conversations into Supabase for the signed-in user.
+ * Invalid or malformed data is ignored rather than aborting the whole
+ * migration, and nothing local is removed by this function.
+ */
+export async function migrateGuestConversations(
+  userId: string,
+  conversations: unknown,
+): Promise<{ migrated: number; details: string[] }> {
+  const details: string[] = [];
+
+  if (!Array.isArray(conversations)) {
+    return { migrated: 0, details };
+  }
+
+  const supabase = await createClient();
+  let migrated = 0;
+
+  for (const raw of conversations.slice(0, MAX_MIGRATED_CONVERSATIONS)) {
+    if (!raw || typeof raw !== "object") {
+      continue;
+    }
+    const conv = raw as GuestConversationInput;
+    if (typeof conv.characterId !== "string" || !conv.characterId.trim()) {
+      continue;
+    }
+
+    const messages: ValidMessage[] = [];
+    if (Array.isArray(conv.messages)) {
+      for (const item of conv.messages.slice(0, MAX_MIGRATED_MESSAGES)) {
+        if (!item || typeof item !== "object") {
+          continue;
+        }
+        const message = item as Record<string, unknown>;
+        if (message.role !== "user" && message.role !== "assistant") {
+          continue;
+        }
+        if (typeof message.content !== "string" || !message.content.trim()) {
+          continue;
+        }
+        messages.push({
+          role: message.role,
+          content: message.content.slice(0, MAX_MIGRATED_MESSAGE_LENGTH),
+          created_at:
+            typeof message.createdAt === "string"
+              ? message.createdAt
+              : new Date().toISOString(),
+        });
+      }
+    }
+
+    if (messages.length === 0) {
+      continue;
+    }
+
+    const { data: created, error: conversationError } = await supabase
+      .from("conversations")
+      .insert({
+        character_id: conv.characterId,
+        creator_id: userId,
+      })
+      .select("id")
+      .single();
+
+    if (conversationError || !created) {
+      details.push("A conversation could not be migrated.");
+      continue;
+    }
+
+    const { error: messagesError } = await supabase
+      .from("conversation_messages")
+      .insert(
+        messages.map((message) => ({
+          conversation_id: created.id,
+          role: message.role,
+          content: message.content,
+        })),
+      );
+
+    if (messagesError) {
+      details.push("A conversation's messages could not be migrated.");
+      continue;
+    }
+
+    migrated += 1;
+  }
+
+  return { migrated, details };
+}
+
+
 export interface GuestProfileInput {
   displayName?: string;
   interests?: string[];
@@ -12,6 +121,7 @@ export interface GuestMigrationResult {
   updated: boolean;
   profile: ProfileSummary;
   details?: string[];
+  conversationsMigrated?: number;
 }
 
 export function sanitizeInterests(value: unknown): string[] {

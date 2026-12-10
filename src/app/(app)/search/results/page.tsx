@@ -59,7 +59,7 @@ export default async function SearchResultsPage({
 
   const resultCount =
     type === "characters" ? characters.length : creators.length;
-  const filtersHref = `/search/filters?${new URLSearchParams({
+  const filtersHref = `/search/results?${new URLSearchParams({
     q: query,
     ...(type === "creators" ? { type } : {}),
     ...(activeCategory ? { category: activeCategory.id } : {}),
@@ -67,81 +67,96 @@ export default async function SearchResultsPage({
   }).toString()}`;
 
   return (
-    <div className="grid gap-4">
-      <h1 className="text-2xl font-semibold tracking-tight">Search</h1>
+    <section className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
+      <div className="mb-6">
+        <h1 className="text-3xl font-semibold tracking-tight">Search</h1>
 
-      <SearchBar
-        defaultValue={query}
-        type={type}
-        category={activeCategory?.id ?? null}
-        sort={sort}
-        remember
-      />
+        <SearchBar
+          defaultValue={query}
+          type={type}
+          category={activeCategory?.id ?? null}
+          sort={sort}
+          remember
+        />
+      </div>
 
-      <SearchTypeTabs
-        active={type}
-        query={query}
-        category={activeCategory?.id ?? null}
-        sort={sort}
-      />
-
-      {type === "characters" ? (
-        <SearchCategoryChips
-          categories={categories}
-          activeCategory={activeCategory?.id ?? null}
+      <div className="mb-4">
+        <SearchTypeTabs
+          active={type}
           query={query}
+          category={activeCategory?.id ?? null}
           sort={sort}
         />
-      ) : null}
-
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-muted">
-          {resultCount > 0
-            ? `${resultCount} ${type === "characters" ? "character" : "creator"}${
-                resultCount === 1 ? "" : "s"
-              } for “${query}”`
-            : `No results for “${query}”`}
-        </p>
-        <Link
-          href={filtersHref}
-          aria-label="Sorting and filters"
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-foreground transition-colors hover:bg-surface-raised"
-        >
-          <FilterIcon className="size-4" />
-          Sort
-        </Link>
       </div>
 
       {type === "characters" ? (
-        characters.length > 0 ? (
-          <div className="grid gap-2.5">
-            {characters.map((character) => (
-              <CharacterCard
-                key={character.id}
-                id={character.id}
-                name={character.name}
-                tagline={character.tagline}
-                avatarUrl={character.avatarUrl}
-                chatCount={character.chatCount}
-                creatorName={character.creatorName}
-                layout="row"
-              />
-            ))}
-          </div>
-        ) : (
-          <EmptyState
-            title="No characters matched"
-            description="Try a different name or browse the categories on Home."
-            action={
+        <div>
+          {categories.length > 0 ? (
+            <SearchCategoryChips
+              categories={categories}
+              activeCategory={activeCategory?.id ?? null}
+              query={query}
+              sort={sort}
+            />
+          ) : null}
+
+          <div>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm text-muted">
+                {resultCount > 0
+                  ? `${resultCount} ${type === "characters" ? "character" : "creator"}${
+                      resultCount === 1 ? "" : "s"
+                    } for “${query}”`
+                  : `No results for “${query}”`}
+              </p>
+
               <Link
-                href={ROUTES.home}
-                className="inline-flex min-h-10 items-center rounded-full border border-line bg-surface px-4 text-sm font-medium text-foreground transition-colors hover:bg-surface-raised"
+                href={filtersHref}
+                aria-label="Sorting and filters"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-foreground transition-colors hover:bg-surface-raised"
               >
-                Browse characters
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 6h16" />
+                  <path d="M7 12h10" />
+                  <path d="M10 18h4" />
+                </svg>
+                Sort
               </Link>
-            }
-          />
-        )
+            </div>
+
+            {characters.length > 0 ? (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {characters.map((character) => (
+                  <CharacterCard
+                    key={character.id}
+                    id={character.id}
+                    name={character.name}
+                    tagline={character.tagline}
+                    avatarUrl={character.avatarUrl}
+                    chatCount={character.chatCount}
+                    creatorName={character.creatorName}
+                    layout="row"
+                  />
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                title="No characters matched"
+                description="Try a different name or browse the categories on Home."
+              />
+            )}
+          </div>
+        </div>
       ) : creators.length > 0 ? (
         <div className="grid gap-2.5">
           {creators.map((creator) => (
@@ -161,25 +176,6 @@ export default async function SearchResultsPage({
           description="Try a different display name or username."
         />
       )}
-    </div>
-  );
-}
-
-function FilterIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.75}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={className}
-    >
-      <path d="M4 6h16" />
-      <path d="M7 12h10" />
-      <path d="M10 18h4" />
-    </svg>
+    </section>
   );
 }

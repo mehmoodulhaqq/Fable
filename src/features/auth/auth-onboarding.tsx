@@ -13,6 +13,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { normalizeText, validateText } from "@/lib/validation";
+import { clearGuestChatData, getOrCreateSessionId, listGuestConversations } from "@/lib/guest-chat";
 import type { GuestProfile, ProfileSummary } from "@/types/domain";
 
 const GUEST_PROFILE_KEY = "fable.guest.profile";
@@ -103,13 +104,13 @@ export function clearGuestProfile(): void {
 
 async function migrateGuestProfile(): Promise<void> {
   const guest = readGuestProfile();
+  const sessionId = getOrCreateSessionId();
+  const conversations = listGuestConversations(sessionId);
 
-  if (!guest) {
-    return;
-  }
-
-  if (!guest.displayName && guest.interests.length === 0) {
-    clearGuestProfile();
+  if (
+    (!guest || (!guest.displayName && guest.interests.length === 0)) &&
+    conversations.length === 0
+  ) {
     return;
   }
 
@@ -119,14 +120,18 @@ async function migrateGuestProfile(): Promise<void> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         guest: {
-          displayName: guest.displayName,
-          interests: guest.interests,
+          displayName: guest?.displayName ?? "",
+          interests: guest?.interests ?? [],
+          guestSessionId: sessionId || undefined,
+          conversations,
         },
       }),
     });
 
     if (response.ok) {
+      // Only clear local data after the server confirms the migration.
       clearGuestProfile();
+      clearGuestChatData();
     }
   } catch {
     // Keep the guest data so the migration can retry on the next sign-in.

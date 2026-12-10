@@ -62,7 +62,29 @@ export function buildGeminiRequestBody(
   request: GeminiTextRequest,
   prompt: string,
 ): Record<string, unknown> {
-  const body = buildGeminiRequestBody(request, prompt);
+  const body: Record<string, unknown> = {
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+  };
+
+  if (request.systemInstruction?.trim()) {
+    body.systemInstruction = {
+      parts: [{ text: request.systemInstruction.trim() }],
+    };
+  }
+
+  if (
+    request.temperature !== undefined ||
+    request.maxOutputTokens !== undefined
+  ) {
+    body.generationConfig = {
+      ...(request.temperature !== undefined
+        ? { temperature: request.temperature }
+        : {}),
+      ...(request.maxOutputTokens !== undefined
+        ? { maxOutputTokens: request.maxOutputTokens }
+        : {}),
+    };
+  }
 
   return body;
 }

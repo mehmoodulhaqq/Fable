@@ -23,9 +23,11 @@ export default async function CharacterPage({
   const user = await getCurrentUser().catch(() => null);
 
   return (
-    <CharacterProfileView
-      character={character}
-      isOwner={Boolean(user && user.id === character.creatorId)}
-    />
+    <section className="max-w-2xl mx-auto p-6 sm:p-8 lg:p-8 bg-surface rounded-lg border border-border">
+      <CharacterProfileView
+        character={character}
+        isOwner={Boolean(user && user.id === character.creatorId)}
+      />
+    </section>
   );
 }

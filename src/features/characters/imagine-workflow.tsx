@@ -2,7 +2,9 @@
 
 import Image from "next/image";
 import { useState } from "react";
+
 import { saveGeneratedImage } from "./imagine-save";
+import { cn } from "@/lib/utils";
 
 export interface ImagineImageOption {
   url: string;
@@ -19,33 +21,77 @@ export function ImagineImageActions({ images }: { images: ImagineImageOption[] }
   }
 
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-      {images.map((image) => (
+    <section className="space-y-6 max-w-2xl mx-auto p-6 sm:p-8 lg:p-8">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Imagine</h1>
+        <p className="text-sm text-muted/70">
+          Generate variations of the image prompt.
+        </p>
+      </div>
+
+      <div className="grid gap-4">
+        {images.map((image) => (
+          <div
+            key={image.url}
+            className="relative aspect-square overflow-hidden rounded-xl border border-line bg-surface"
+          >
+            <Image
+              src={image.url}
+              alt="Generated image"
+              fill
+              sizes="(min-width: 640px) 160px, 45vw"
+              unoptimized
+              className="object-cover"
+            />
+            {saved[image.url] ? (
+              <span
+                className="absolute inset-x-1.5 bottom-1.5 rounded-full bg-primary px-2 py-1 text-[0.65rem] font-semibold text-primary-contrast"
+              >
+                Saved
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleSave(image)}
+                className="absolute inset-x-1.5 bottom-1.5 rounded-full bg-surface px-2 py-1 text-[0.65rem] font-medium text-foreground"
+              >
+                Save
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function ImageGrid({ images, selectedUrl, onSelect }: { images: string[]; selectedUrl: string | null; onSelect: (url: string) => void }) {
+  return (
+    <div className="grid gap-2">
+      {images.map((url) => (
         <div
-          key={image.url}
-          className="relative aspect-square overflow-hidden rounded-xl border border-line bg-surface"
+          key={url}
+          className={cn(
+            "relative aspect-square overflow-hidden rounded-xl border border-line bg-surface",
+            selectedUrl === url ? "border-primary" : "",
+          )}
         >
           <Image
-            src={image.url}
+            src={url}
             alt="Generated image"
             fill
             sizes="(min-width: 640px) 160px, 45vw"
             unoptimized
-            className="object-cover"
+            className="object-cover cursor-pointer"
+            onClick={() => onSelect(url)}
           />
-          {saved[image.url] ? (
-            <span className="absolute inset-x-1.5 bottom-1.5 rounded-full bg-primary px-2 py-1 text-[0.65rem] font-semibold text-primary-contrast">
-              Saved
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void handleSave(image)}
-              className="absolute inset-x-1.5 bottom-1.5 rounded-full bg-surface px-2 py-1 text-[0.65rem] font-medium text-foreground"
+          {selectedUrl === url ? (
+            <span
+              className="absolute inset-x-1.5 bottom-1.5 rounded-full bg-primary px-2 py-1 text-[0.65rem] font-semibold text-primary-contrast"
             >
-              Save
-            </button>
-          )}
+              Selected
+            </span>
+          ) : null}
         </div>
       ))}
     </div>

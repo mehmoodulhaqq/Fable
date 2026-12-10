@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { redirect } from "next/navigation";
 import { EmptyState } from "@/components/feedback-states";
-import { ROUTES } from "@/lib/constants";
 import { getCurrentUser } from "@/server/security/authorization";
 import { getMyProfile } from "@/server/services/social-service";
 
@@ -15,20 +14,8 @@ export default async function EditProfilePage() {
   const user = await getCurrentUser();
 
   if (!user) {
-    return (
-      <EmptyState
-        title="Sign in to edit profile"
-        description="Edit your profile once you are signed in."
-        action={
-          <Link
-            href={ROUTES.home}
-            className="inline-flex min-h-10 items-center rounded-full bg-primary px-4 text-sm font-medium text-primary-contrast transition-colors hover:bg-primary/90"
-          >
-            Back to Home
-          </Link>
-        }
-      />
-    );
+    // Guests edit their display name on their own profile screen.
+    redirect("/profile");
   }
 
   const profile = await getMyProfile();

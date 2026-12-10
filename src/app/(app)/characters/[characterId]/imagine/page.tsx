@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { EmptyState } from "@/components/feedback-states";
+import { SignInPrompt } from "@/features/auth/sign-in-prompt";
 import { getCurrentUser } from "@/server/security/authorization";
 import { getCharacterProfile } from "@/server/services/character-service";
 import {
@@ -24,9 +25,9 @@ export default async function ImaginePage({
 
   if (!user) {
     return (
-      <EmptyState
-        title="Sign in to view Imagine"
-        description="Imagine is available to signed-in users."
+      <SignInPrompt
+        title="Imagine"
+        description="Generate images from a conversation. Sign in with Google to use Imagine — your guest chats move with you too."
       />
     );
   }
@@ -44,10 +45,12 @@ export default async function ImaginePage({
 
   if (conversations.length === 0) {
     return (
-      <EmptyState
-        title="No conversation yet"
-        description="Start a chat with this character before imagining."
-      />
+      <section className="max-w-md mx-auto p-6 sm:p-8 lg:p-8 bg-surface rounded-lg border border-border">
+        <EmptyState
+          title="No conversation yet"
+          description="Start a chat with this character before imagining."
+        />
+      </section>
     );
   }
 
@@ -57,10 +60,12 @@ export default async function ImaginePage({
 
   if (!lastMessage || !lastMessage.content.trim()) {
     return (
-      <EmptyState
-        title="No reply to imagine"
-        description="Send a message in the conversation first."
-      />
+      <section className="max-w-md mx-auto p-6 sm:p-8 lg:p-8 bg-surface rounded-lg border border-border">
+        <EmptyState
+          title="No reply to imagine"
+          description="Send a message in the conversation first."
+        />
+      </section>
     );
   }
 
@@ -82,23 +87,25 @@ export default async function ImaginePage({
 
   if (images.length === 0) {
     return (
-      <EmptyState
-        title="Image generation is not available"
-        description="Configure the image service to create imagines."
-      />
+      <section className="max-w-md mx-auto p-6 sm:p-8 lg:p-8 bg-surface rounded-lg border border-border">
+        <EmptyState
+          title="Image generation is not available"
+          description="Configure the image service to create imagines."
+        />
+      </section>
     );
   }
 
   return (
-    <div className="grid gap-5">
-      <div className="grid gap-0.5">
+    <section className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
+      <header className="mb-6">
         <h1 className="text-2xl font-semibold tracking-tight">Imagine</h1>
-        <p className="text-sm text-muted">
+        <p className="text-sm text-muted/70">
           Variations of what is happening in the latest reply.
         </p>
-      </div>
+      </header>
 
       <ImagineImageActions images={images} />
-    </div>
+    </section>
   );
 }
