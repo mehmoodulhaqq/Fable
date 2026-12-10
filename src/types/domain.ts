@@ -13,6 +13,16 @@ export interface NavItem {
   href?: string;
 }
 
+export interface ProfileSummary {
+  displayName: string;
+  interests: string[];
+  onboardingCompleted: boolean;
+}
+
+export interface GuestProfile extends ProfileSummary {
+  updatedAt: string;
+}
+
 export type CreateMenuItemKey = "group" | "character";
 
 export interface CreateMenuItem {

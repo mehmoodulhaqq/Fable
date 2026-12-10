@@ -5,6 +5,34 @@ export const APP_DESCRIPTION = "Discover, create, and chat with original AI char
 
 export const DEFAULT_AVATAR_SRC = "/defaults/avatar.svg";
 
+export const DISPLAY_NAME_MAX_LENGTH = 40;
+export const MAX_INTERESTS = 5;
+export const ONBOARDING_STEPS = 3;
+
+export interface Interest {
+  id: string;
+  label: string;
+}
+
+export const INTERESTS: readonly Interest[] = [
+  { id: "fantasy", label: "Fantasy" },
+  { id: "sci-fi", label: "Sci-fi" },
+  { id: "romance", label: "Romance" },
+  { id: "mystery", label: "Mystery" },
+  { id: "adventure", label: "Adventure" },
+  { id: "drama", label: "Drama" },
+  { id: "comedy", label: "Comedy" },
+  { id: "horror", label: "Horror" },
+  { id: "historical", label: "Historical" },
+  { id: "slice-of-life", label: "Slice of life" },
+  { id: "mythology", label: "Mythology" },
+  { id: "supernatural", label: "Supernatural" },
+] as const;
+
+export const INTEREST_IDS: ReadonlySet<string> = new Set(
+  INTERESTS.map((interest) => interest.id),
+);
+
 export const ROUTES = {
   home: "/home",
   chats: "/chats",
