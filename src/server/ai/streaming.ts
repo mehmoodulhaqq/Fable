@@ -1,3 +1,4 @@
+
 import type { GeminiTextRequest } from "@/server/services/gemini-service";
 import {
   buildGeminiRequestBody,
@@ -23,20 +24,33 @@ interface SseCandidate {
   content?: {
     parts?: SseCandidatePart[];
   };
+  finishReason?: string;
 }
 
 interface SseEvent {
   candidates?: SseCandidate[];
+  promptFeedback?: {
+    blockReason?: string;
+  };
+  error?: {
+    code?: number;
+    message?: string;
+  };
 }
 
-/** Temporary per-model failure: try the next model. */
-class TemporaryStreamError extends Error {}
+class TemporaryStreamError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TemporaryStreamError";
+  }
+}
 
 function isAbortError(error: unknown): boolean {
   return (
     typeof error === "object" &&
     error !== null &&
-    (error as { name?: string }).name === "AbortError"
+    ((error as { name?: string }).name === "AbortError" ||
+      (error as { name?: string }).name === "TimeoutError")
   );
 }
 
@@ -46,6 +60,137 @@ function parseSseData(data: string): SseEvent | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Extracts complete SSE events from a buffer.
+ * Supports LF, CRLF, and CR event delimiters, including delimiters
+ * split across network chunks.
+ */
+function extractSseEvents(buffer: string): {
+  events: string[];
+  remaining: string;
+} {
+  const events: string[] = [];
+  const delimiter = /(?:\r\n|\r|\n){2}/g;
+
+  let match: RegExpExecArray | null;
+
+  while ((match = delimiter.exec(buffer)) !== null) {
+    const block = buffer.slice(0, match.index);
+
+    if (block.trim()) {
+      events.push(block);
+    }
+
+    buffer = buffer.slice(match.index + match[0].length);
+    delimiter.lastIndex = 0;
+  }
+
+  return {
+    events,
+    remaining: buffer,
+  };
+}
+
+/**
+ * Extracts the data field from an SSE event.
+ */
+function getSseEventData(block: string): string | null {
+  const dataLines: string[] = [];
+
+  for (const line of block.split(/\r\n|\r|\n/)) {
+    if (line.startsWith(":")) {
+      continue;
+    }
+
+    const separatorIndex = line.indexOf(":");
+    const field =
+      separatorIndex === -1 ? line : line.slice(0, separatorIndex);
+
+    if (field !== "data") {
+      continue;
+    }
+
+    let value =
+      separatorIndex === -1 ? "" : line.slice(separatorIndex + 1);
+
+    if (value.startsWith(" ")) {
+      value = value.slice(1);
+    }
+
+    dataLines.push(value);
+  }
+
+  return dataLines.length > 0 ? dataLines.join("\n") : null;
+}
+
+function processSseEvent(
+  block: string,
+  model: string,
+): StreamEvent[] {
+  const data = getSseEventData(block);
+
+  if (!data || data === "[DONE]") {
+    return [];
+  }
+
+  const event = parseSseData(data);
+
+  if (!event) {
+    throw new TemporaryStreamError(
+      `${model} returned an invalid streaming event.`,
+    );
+  }
+
+  if (event.error) {
+    const code = event.error.code;
+    const message = event.error.message ?? "Unknown Gemini error.";
+
+    if (code !== undefined && isRetryableStatus(code)) {
+      throw new TemporaryStreamError(
+        `${model} returned ${code}: ${message}`,
+      );
+    }
+
+    console.error("Gemini streaming error", {
+      model,
+      code,
+      message,
+    });
+
+    throw new GeminiError(
+      "The AI service could not process that request.",
+      502,
+    );
+  }
+
+  if (
+    event.promptFeedback?.blockReason ||
+    event.candidates?.some(
+      (candidate) => candidate.finishReason === "SAFETY",
+    )
+  ) {
+    throw new GeminiError(
+      "That request was blocked by the AI service. Try rephrasing it.",
+      400,
+    );
+  }
+
+  const results: StreamEvent[] = [];
+
+  for (const candidate of event.candidates ?? []) {
+    for (const part of candidate.content?.parts ?? []) {
+      if (typeof part.text === "string" && part.text.length > 0) {
+        results.push({
+          text: part.text,
+          model,
+        });
+      }
+    }
+  }
+
+  return results;
 }
 
 async function* streamModel(
@@ -78,12 +223,14 @@ async function* streamModel(
       throw error;
     }
 
-    if (attempt.signal.aborted) {
+    if (attempt.timedOut()) {
       throw new TemporaryStreamError(`${model} timed out.`);
     }
 
     throw new TemporaryStreamError(
-      `${model} could not be reached: ${(error as Error).message}`,
+      `${model} could not be reached: ${
+        error instanceof Error ? error.message : "Unknown network error"
+      }`,
     );
   }
 
@@ -97,12 +244,11 @@ async function* streamModel(
         );
       }
 
-      console.error(
-        "Gemini rejected the request",
-        response.status,
+      console.error("Gemini rejected the streaming request", {
+        status: response.status,
         model,
         detail,
-      );
+      });
 
       throw new GeminiError(
         "The AI service could not process that request.",
@@ -111,67 +257,83 @@ async function* streamModel(
     }
 
     if (!response.body) {
-      throw new GeminiError(
-        "The AI service returned no response stream.",
-        502,
+      throw new TemporaryStreamError(
+        `${model} returned no response stream.`,
       );
     }
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
+
     let buffer = "";
     let sawChunk = false;
+    let streamCompleted = false;
 
     try {
       while (true) {
         const { done, value } = await reader.read();
 
         if (done) {
+          streamCompleted = true;
           break;
         }
 
         buffer += decoder.decode(value, { stream: true });
 
-        let index: number;
+        const extracted = extractSseEvents(buffer);
+        buffer = extracted.remaining;
 
-        while ((index = buffer.indexOf("\n\n")) !== -1) {
-          const block = buffer.slice(0, index);
-          buffer = buffer.slice(index + 2);
+        for (const block of extracted.events) {
+          const events = processSseEvent(block, model);
 
-          for (const line of block.split("\n")) {
-            if (!line.startsWith("data: ")) {
-              continue;
-            }
-
-            const data = line.slice("data: ".length).trim();
-
-            if (!data) {
-              continue;
-            }
-
-            const event = parseSseData(data);
-
-            if (!event) {
-              continue;
-            }
-
-            for (const candidate of event.candidates ?? []) {
-              for (const part of candidate.content?.parts ?? []) {
-                if (part.text) {
-                  sawChunk = true;
-                  yield { text: part.text, model };
-                }
-              }
-            }
+          for (const event of events) {
+            sawChunk = true;
+            yield event;
           }
         }
       }
+
+      buffer += decoder.decode();
+
+      // Process the final event even if Gemini did not terminate it
+      // with a blank line.
+      if (buffer.trim()) {
+        const events = processSseEvent(buffer, model);
+
+        for (const event of events) {
+          sawChunk = true;
+          yield event;
+        }
+      }
+    } catch (error) {
+      if (options.signal?.aborted) {
+        throw error;
+      }
+
+      if (attempt.timedOut()) {
+        throw new TemporaryStreamError(`${model} timed out.`);
+      }
+
+      throw error;
     } finally {
-      attempt.cleanup();
+      if (!streamCompleted) {
+        await reader.cancel().catch(() => undefined);
+      }
+
+      reader.releaseLock();
     }
 
     if (!sawChunk) {
-      throw new GeminiError("The AI service returned no text.", 502);
+      console.warn("Gemini stream completed without text", {
+        model,
+        contentType: response.headers.get("content-type"),
+        responseStatus: response.status,
+      });
+
+      // Allow the next configured model to be attempted.
+      throw new TemporaryStreamError(
+        `${model} returned a response without text.`,
+      );
     }
   } finally {
     attempt.cleanup();
@@ -197,6 +359,8 @@ export async function* streamGeminiText(
     throw new GeminiError("AI is not configured yet.", 503);
   }
 
+  let lastError: Error | null = null;
+
   for (const model of config.models) {
     if (options.signal?.aborted) {
       options.signal.throwIfAborted();
@@ -217,8 +381,7 @@ export async function* streamGeminiText(
 
       return;
     } catch (error) {
-      // Never switch models after the user has already received
-      // part of a response. That would mix two generated answers.
+      // Never switch models after the user has received part of a response.
       if (emittedText) {
         throw error;
       }
@@ -235,12 +398,17 @@ export async function* streamGeminiText(
         throw error;
       }
 
+      lastError =
+        error instanceof Error ? error : new Error(String(error));
+
       console.warn(
         `Gemini model ${model} stream failed`,
-        error instanceof Error ? error.message : error,
+        lastError.message,
       );
     }
   }
+
+  console.error("All Gemini streaming models failed", lastError?.message);
 
   throw new GeminiError(
     "The AI service is temporarily unavailable. Please try again.",

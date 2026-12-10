@@ -1,3 +1,4 @@
+
 import { getGeminiConfig } from "@/lib/env";
 
 const GEMINI_ENDPOINT =
@@ -91,15 +92,30 @@ export function buildGeminiRequestBody(
 
 export function createAttemptSignal(signal?: AbortSignal) {
   const controller = new AbortController();
+  let timedOut = false;
+
   const timer = setTimeout(() => {
-    controller.abort(new Error("Gemini request timed out"));
+    timedOut = true;
+    controller.abort(
+      new DOMException("Gemini request timed out.", "TimeoutError"),
+    );
   }, ATTEMPT_TIMEOUT_MS);
+
   const forwardAbort = () => controller.abort(signal?.reason);
 
-  signal?.addEventListener("abort", forwardAbort, { once: true });
+  if (signal?.aborted) {
+    forwardAbort();
+  } else {
+    signal?.addEventListener("abort", forwardAbort, { once: true });
+  }
 
   return {
     signal: controller.signal,
+
+    timedOut() {
+      return timedOut;
+    },
+
     cleanup() {
       clearTimeout(timer);
       signal?.removeEventListener("abort", forwardAbort);
@@ -114,6 +130,29 @@ function readText(payload: GeminiResponse): string {
     .trim();
 }
 
+function handleProviderError(
+  model: string,
+  code: number | undefined,
+  message: string,
+): never {
+  if (code !== undefined && isRetryableStatus(code)) {
+    throw new TemporaryGeminiError(
+      `${model} returned ${code}: ${message}`,
+    );
+  }
+
+  console.error("Gemini returned an error", {
+    model,
+    code,
+    message,
+  });
+
+  throw new GeminiError(
+    "The AI service could not process that request.",
+    502,
+  );
+}
+
 async function requestModel(
   model: string,
   apiKey: string,
@@ -123,29 +162,7 @@ async function requestModel(
   const attempt = createAttemptSignal(request.signal);
 
   try {
-    const body: Record<string, unknown> = {
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-    };
-
-    if (request.systemInstruction?.trim()) {
-      body.systemInstruction = {
-        parts: [{ text: request.systemInstruction.trim() }],
-      };
-    }
-
-    if (
-      request.temperature !== undefined ||
-      request.maxOutputTokens !== undefined
-    ) {
-      body.generationConfig = {
-        ...(request.temperature !== undefined
-          ? { temperature: request.temperature }
-          : {}),
-        ...(request.maxOutputTokens !== undefined
-          ? { maxOutputTokens: request.maxOutputTokens }
-          : {}),
-      };
-    }
+    const body = buildGeminiRequestBody(request, prompt);
 
     let response: Response;
 
@@ -167,12 +184,14 @@ async function requestModel(
         throw error;
       }
 
-      if (attempt.signal.aborted) {
+      if (attempt.timedOut()) {
         throw new TemporaryGeminiError(`${model} timed out.`);
       }
 
       throw new TemporaryGeminiError(
-        `${model} could not be reached: ${(error as Error).message}`,
+        `${model} could not be reached: ${
+          error instanceof Error ? error.message : "Unknown network error"
+        }`,
       );
     }
 
@@ -185,12 +204,11 @@ async function requestModel(
         );
       }
 
-      console.error(
-        "Gemini rejected the request",
-        response.status,
+      console.error("Gemini rejected the request", {
+        status: response.status,
         model,
         detail,
-      );
+      });
 
       throw new GeminiError(
         "The AI service could not process that request.",
@@ -198,29 +216,35 @@ async function requestModel(
       );
     }
 
-    const payload = (await response.json().catch(() => null)) as
-      | GeminiResponse
-      | null;
+    let payload: GeminiResponse | null;
 
-    if (!payload) {
-      throw new TemporaryGeminiError(`${model} returned an invalid response.`);
+    try {
+      payload = (await response.json()) as GeminiResponse;
+    } catch (error) {
+      if (request.signal?.aborted) {
+        throw error;
+      }
+
+      if (attempt.timedOut()) {
+        throw new TemporaryGeminiError(`${model} timed out.`);
+      }
+
+      throw new TemporaryGeminiError(
+        `${model} returned an invalid response.`,
+      );
+    }
+
+    if (!payload || typeof payload !== "object") {
+      throw new TemporaryGeminiError(
+        `${model} returned an invalid response.`,
+      );
     }
 
     if (payload.error) {
-      if (
-        payload.error.code !== undefined &&
-        isRetryableStatus(payload.error.code)
-      ) {
-        throw new TemporaryGeminiError(
-          `${model} returned ${payload.error.code}: ${payload.error.message ?? ""}`,
-        );
-      }
-
-      console.error("Gemini returned an error", model, payload.error.message);
-
-      throw new GeminiError(
-        "The AI service could not process that request.",
-        502,
+      handleProviderError(
+        model,
+        payload.error.code,
+        payload.error.message ?? "Unknown Gemini error.",
       );
     }
 
@@ -239,7 +263,17 @@ async function requestModel(
       );
     }
 
-    throw new GeminiError("The AI service returned an empty response.", 502);
+    console.warn("Gemini returned no generated text", {
+      model,
+      candidateCount: payload.candidates?.length ?? 0,
+      finishReason: finishReason ?? null,
+      blockReason: payload.promptFeedback?.blockReason ?? null,
+    });
+
+    // An empty response can be temporary, so allow model fallback.
+    throw new TemporaryGeminiError(
+      `${model} returned an empty response.`,
+    );
   } finally {
     attempt.cleanup();
   }
@@ -273,7 +307,12 @@ export async function generateGeminiText(
     }
 
     try {
-      const text = await requestModel(model, config.apiKey, request, prompt);
+      const text = await requestModel(
+        model,
+        config.apiKey,
+        request,
+        prompt,
+      );
 
       return { text, model };
     } catch (error) {
@@ -285,7 +324,9 @@ export async function generateGeminiText(
         request.signal.throwIfAborted();
       }
 
-      lastError = error as Error;
+      lastError =
+        error instanceof Error ? error : new Error(String(error));
+
       console.warn(`Gemini model ${model} failed`, lastError.message);
     }
   }
