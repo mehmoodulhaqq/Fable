@@ -11,9 +11,12 @@ import { Sidebar } from "./sidebar";
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
-  const isChatRoute = /^\/characters\/[^/]+\/chat(?:\/|$)/.test(pathname);
+  const isCharacterWorkspaceRoute =
+    /^\/characters\/[^/]+\/(?:chat\/[^/]+|memory|info|history)$/.test(
+      pathname,
+    );
 
-  if (isChatRoute) {
+  if (isCharacterWorkspaceRoute) {
     return (
       <div className="h-dvh w-full overflow-hidden bg-background">
         <main

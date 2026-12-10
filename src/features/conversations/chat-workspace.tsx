@@ -15,6 +15,7 @@ import {
   type GuestConversation,
 } from "@/lib/guest-chat";
 import type { Conversation } from "@/server/services/conversation-service";
+import { CharacterWorkspaceNav } from "@/components/character-workspace-nav";
 
 interface DisplayMessage {
   id: string;
@@ -398,12 +399,6 @@ export function ChatWorkspace({
     }
   }
 
-  const navigationItems = [
-    { label: "Chat", href: chatHref, icon: "sparkle" as const, active: true },
-    { label: "Memory", href: memoryHref, icon: "memory" as const },
-    { label: "Info", href: infoHref, icon: "info" as const },
-    { label: "History", href: historyHref, icon: "history" as const },
-  ];
 
   return (
     <div className="fixed inset-0 z-[100] flex h-[100dvh] w-screen flex-col overflow-hidden bg-background">
@@ -498,30 +493,11 @@ export function ChatWorkspace({
         </div>
       </header>
 
-      {/* Character navigation */}
-      <nav
-        aria-label="Character navigation"
-        className="relative z-20 shrink-0 border-b border-border/50 px-3 sm:px-6 lg:px-10"
-      >
-        <div className="mx-auto flex w-full max-w-5xl items-center gap-1 overflow-x-auto">
-          {navigationItems.map((item) => (
-            <Link
-              key={item.label}
-              href={item.href}
-              aria-current={item.active ? "page" : undefined}
-              className={cn(
-                "relative flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-xs font-semibold transition sm:px-5 sm:text-sm",
-                item.active
-                  ? "border-primary text-primary"
-                  : "border-transparent text-muted hover:border-border hover:text-foreground",
-              )}
-            >
-              <Icon name={item.icon} className="size-4" />
-              {item.label}
-            </Link>
-          ))}
-        </div>
-      </nav>
+     {/* Character navigation */}
+<CharacterWorkspaceNav
+  characterId={characterId}
+  conversationId={conversation.id}
+/>
 
       {/* Conversation */}
       <main className="relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth px-4 pb-8 pt-4 sm:px-8 sm:pt-6 lg:px-12">
@@ -762,20 +738,33 @@ export function ChatWorkspace({
             className="flex items-end gap-2 rounded-[1.6rem] border border-border/80 bg-surface/95 p-2 shadow-xl shadow-black/15 backdrop-blur-2xl transition focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 sm:gap-3 sm:p-2.5"
           >
             <div className="min-w-0 flex-1 pl-1">
-              <TextArea
-                ref={textareaRef}
-                label="Your message"
-                visuallyHiddenLabel
-                compact
-                name="message"
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                maxLength={4000}
-                rows={1}
-                placeholder={`Message ${characterName}…`}
-                disabled={sending}
-                className="min-h-12 max-h-36 border-0 bg-transparent px-2 py-3 text-[15px] shadow-none placeholder:text-muted/70 focus-visible:ring-0"
-              />
+           <TextArea
+  ref={textareaRef}
+  label="Your message"
+  visuallyHiddenLabel
+  compact
+  name="message"
+  value={draft}
+  onChange={(event) => setDraft(event.target.value)}
+  onKeyDown={(event) => {
+    if (
+      event.key === "Enter" &&
+      !event.shiftKey &&
+      !event.nativeEvent.isComposing
+    ) {
+      event.preventDefault();
+
+      if (draft.trim() && !sending) {
+        void sendMessage(draft);
+      }
+    }
+  }}
+  maxLength={4000}
+  rows={1}
+  placeholder={`Message ${characterName}…`}
+  disabled={sending}
+  className="min-h-12 max-h-36 border-0 bg-transparent px-2 py-3 text-[15px] shadow-none placeholder:text-muted/70 focus-visible:ring-0"
+/>
             </div>
 
             <Button
