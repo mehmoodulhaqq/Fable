@@ -105,3 +105,44 @@ create policy "users_delete_own_memories"
 
 grant select on table public.memories to anon, authenticated;
 revoke all on table public.memories from anon;
+
+-- Stage 12: gallery items for saved character images.
+
+create table public.gallery_items (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  image_url text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.gallery_items enable row level security;
+
+create trigger gallery_items_set_updated_at
+  before update on public.gallery_items
+  for each row
+  execute function public.set_updated_at();
+
+create index gallery_items_user_idx
+  on public.gallery_items (user_id);
+
+create policy "gallery_items_are_private"
+  on public.gallery_items
+  for select
+  to authenticated
+  using (user_id = (select auth.uid()));
+
+create policy "users_add_own_gallery_items"
+  on public.gallery_items
+  for insert
+  to authenticated
+  with check (user_id = (select auth.uid()));
+
+create policy "users_delete_own_gallery_items"
+  on public.gallery_items
+  for delete
+  to authenticated
+  using (user_id = (select auth.uid()));
+
+grant select on table public.gallery_items to authenticated;
+revoke all on table public.gallery_items from anon;

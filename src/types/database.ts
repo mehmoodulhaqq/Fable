@@ -237,6 +237,68 @@ export interface Database {
         };
         Relationships: [];
       };
+      groups: {
+        Row: {
+          id: string;
+          name: string;
+          description: string | null;
+          creator_id: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          description?: string | null;
+          creator_id?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          description?: string | null;
+          creator_id?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      group_members: {
+        Row: {
+          group_id: string;
+          user_id: string;
+        };
+        Insert: {
+          group_id: string;
+          user_id: string;
+        };
+        Update: {
+          group_id?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      gallery_items: {
+        Row: {
+          id: string;
+          user_id: string;
+          image_url: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          image_url: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          image_url?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;

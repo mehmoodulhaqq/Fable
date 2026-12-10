@@ -2,6 +2,7 @@
 
 import { getCurrentUser } from "@/server/security/authorization";
 import { uploadGeneratedCharacterImage } from "@/server/services/media-service";
+import { addGalleryItem } from "@/server/services/gallery-service";
 
 export interface SaveGeneratedImageInput {
   image: string;
@@ -18,5 +19,8 @@ export async function saveGeneratedImage({
     throw new Error("Sign in required.");
   }
 
-  return { url: await uploadGeneratedCharacterImage(user.id, image, mimeType) };
+  const url = await uploadGeneratedCharacterImage(user.id, image, mimeType);
+  await addGalleryItem(user.id, url);
+
+  return { url };
 }
