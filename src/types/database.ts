@@ -273,15 +273,15 @@ export interface Database {
       group_members: {
         Row: {
           group_id: string;
-          user_id: string;
+          character_id: string;
         };
         Insert: {
           group_id: string;
-          user_id: string;
+          character_id: string;
         };
         Update: {
           group_id?: string;
-          user_id?: string;
+          character_id?: string;
         };
         Relationships: [];
       };

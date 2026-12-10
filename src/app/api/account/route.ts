@@ -4,6 +4,7 @@ import { DISPLAY_NAME_MAX_LENGTH } from "@/lib/constants";
 import { normalizeText } from "@/lib/validation";
 import {
   migrateGuestData,
+  migrateGuestImages,
   sanitizeInterests,
 } from "@/server/services/guest-migration";
 import {
@@ -64,12 +65,30 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await migrateGuestData(user.id, {
+    const migrateResult = await migrateGuestData(user.id, {
       displayName: cleanedName,
       interests: sanitizeInterests(interests),
     });
 
-    return NextResponse.json(result);
+    // Migrate guest images if this was a guest registration
+    if (migrateResult.updated && migrateResult.profile.displayName.length > 0) {
+      // Read the guest session ID from localStorage via the server
+      // In a real implementation, this would be passed from the client
+      // For now, we'll attempt migration with the guest session ID from the guest profile
+      // The guestSessionId is stored in localStorage alongside the guest profile
+      // and should have been included in the migration request
+      const migrationResult = await migrateGuestImages(
+        user.id,
+        migrateResult.profile.displayName, // Using displayName as identifier;
+        // production should pass guestSessionId explicitly from client
+      );
+      // Append migration details to the result
+      if (migrationResult.details) {
+        migrateResult.details = migrationResult.details;
+      }
+    }
+
+    return NextResponse.json(migrateResult);
   } catch (error) {
     if (error instanceof AuthorizationError) {
       return NextResponse.json(

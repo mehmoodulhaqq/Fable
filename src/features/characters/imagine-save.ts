@@ -1,7 +1,7 @@
 "use server";
 
 import { getCurrentUser } from "@/server/security/authorization";
-import { uploadGeneratedCharacterImage } from "@/server/services/media-service";
+import { uploadImageBuffer } from "@/server/services/media-service";
 import { addGalleryItem } from "@/server/services/gallery-service";
 
 export interface SaveGeneratedImageInput {
@@ -19,7 +19,8 @@ export async function saveGeneratedImage({
     throw new Error("Sign in required.");
   }
 
-  const url = await uploadGeneratedCharacterImage(user.id, image, mimeType);
+  // Upload to gallery-private bucket with signed URL
+  const url = await uploadImageBuffer(user.id, await Buffer.from(image, "base64"), mimeType, "gallery");
   await addGalleryItem(user.id, url);
 
   return { url };

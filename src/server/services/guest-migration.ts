@@ -11,6 +11,7 @@ export interface GuestProfileInput {
 export interface GuestMigrationResult {
   updated: boolean;
   profile: ProfileSummary;
+  details?: string[];
 }
 
 export function sanitizeInterests(value: unknown): string[] {
@@ -134,4 +135,131 @@ export async function migrateGuestData(
   }
 
   return { updated: true, profile: toProfileSummary(updatedRow) };
+}
+
+/**
+ * Migrates guest character images from guest-{sessionId}/ to user-{userId}/
+ * in Supabase Storage. Updates gallery_items references if needed.
+ * Idempotent: skips images already migrated. Safe to retry.
+ * 
+ * @param userId - The registered user's ID
+ * @param guestSessionId - The guest session ID (from localStorage)
+ * @returns { migratedCount: number; failedCount: number; details: string[] }
+ */
+export async function migrateGuestImages(
+  userId: string,
+  guestSessionId: string,
+): Promise<{ migratedCount: number; failedCount: number; details: string[] }> {
+  const supabase = await createClient();
+
+  let failedCount: number = 0;
+  const details: string[] = [];
+  let skippedAlreadyMigrated = 0;
+  let successfulMigrations = 0;
+
+  try {
+    // List all objects under guest-{sessionId}/ prefix
+    const { data: guestObjects, error: listError } = await supabase.storage
+      .from("character-images")
+      .list(`guest-${guestSessionId}`);
+
+    if (listError) {
+      details.push(`Failed to list guest objects: ${listError.message}`);
+      return { migratedCount: 0, failedCount: 1, details };
+    }
+
+    if (!guestObjects || guestObjects.length === 0) {
+      details.push("No guest images found to migrate.");
+      return { migratedCount: 0, failedCount: 0, details };
+    }
+
+    for (const object of guestObjects) {
+      // Skip if not an image file
+      const extension = object.name.split(".").pop() || "";
+      if (!["png", "jpg", "jpeg", "webp"].includes(extension)) {
+        details.push(`Skipping non-image object: ${object.name}`);
+        continue;
+      }
+
+      const fileName = object.name.split("/").pop(); // uuid.jpg
+      const newPath = `user-${userId}/${fileName}`; // user-userId/uuid.jpg
+
+      // Check if a file with the same name already exists at destination
+      const { data: destExists, error: destError } = await supabase.storage
+        .from("character-images")
+        .list(`user-${userId}`, {
+          limit: 100,
+        });
+
+      if (destError) {
+        details.push(`Error checking destination: ${destError.message}`);
+        failedCount++;
+        continue;
+      }
+
+      // Check if a file with the same name already exists at destination
+      const alreadyExists = destExists?.some(
+        (f) => f.name === fileName && !f.name.startsWith("guest-"),
+      );
+
+      if (alreadyExists) {
+        skippedAlreadyMigrated++;
+        details.push(`Skipped: ${fileName} already exists at user path`);
+        continue;
+      }
+
+      // Copy the object from guest path to user path
+      const { error: copyError } = await supabase.storage
+        .from("character-images")
+        .copy(`guest-${guestSessionId}/${fileName}`, `user-${userId}/${fileName}`);
+
+      if (copyError) {
+        details.push(`Failed to copy ${fileName}: ${copyError.message}`);
+        failedCount++;
+        continue;
+      }
+
+      // Update gallery_items references from old path to new path
+      const { error: galleryError } = await supabase
+        .from("gallery_items")
+        .update({ image_url: newPath })
+        .eq("image_url", `guest-${guestSessionId}/${fileName}`)
+        .eq("user_id", userId);
+
+      if (galleryError) {
+        details.push(`Warning: gallery update failed for ${fileName}: ${galleryError.message}`);
+        // Don't fail the whole migration for gallery update issues
+        // Still delete the old object
+        const { error: deleteError } = await supabase.storage
+          .from("character-images")
+          .remove([`guest-${guestSessionId}/${fileName}`]);
+
+        if (deleteError) {
+          details.push(`Warning: Failed to delete old guest object ${fileName}: ${deleteError.message}`);
+        }
+        continue;
+      }
+
+      // Delete the old guest object only after successful copy and gallery update
+      const { error: deleteError } = await supabase.storage
+        .from("character-images")
+        .remove([`guest-${guestSessionId}/${fileName}`]);
+
+      if (deleteError) {
+        details.push(`Warning: Failed to delete old guest object ${fileName}: ${deleteError.message}`);
+      }
+
+      successfulMigrations++;
+      details.push(`Migrated: ${fileName}`);
+    }
+
+    return {
+      migratedCount: successfulMigrations + skippedAlreadyMigrated,
+      failedCount: failedCount,
+      details,
+    };
+  } catch (error) {
+    details.push(`Migration error: ${error instanceof Error ? error.message : String(error)}`);
+    return { migratedCount: 0, failedCount: 1, details };
+  }
 }

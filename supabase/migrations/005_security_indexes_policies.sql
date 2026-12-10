@@ -1,44 +1,89 @@
--- Stage 2: row-level security, grants, and indexes for tables created so far.
+
+-- Stage 2: Row-level security, grants, and indexes.
 -- Later stages add policies and indexes for their own tables.
 
-create unique index profiles_username_lower_key
-  on public.profiles (lower(username))
-  where username is not null;
+-- =====================================================
+-- 1. Case-insensitive unique usernames
+-- =====================================================
 
-create policy "profiles_are_publicly_readable"
-  on public.profiles
-  for select
-  to anon, authenticated
-  using (true);
+CREATE UNIQUE INDEX profiles_username_lower_key
+  ON public.profiles (LOWER(username))
+  WHERE username IS NOT NULL;
 
-create policy "users_insert_own_profile"
-  on public.profiles
-  for insert
-  to authenticated
-  with check ((select auth.uid()) = id);
 
-create policy "users_update_own_profile"
-  on public.profiles
-  for update
-  to authenticated
-  using ((select auth.uid()) = id)
-  with check ((select auth.uid()) = id);
+-- =====================================================
+-- 2. Public profile view
+-- Exposes only safe public profile fields.
+-- =====================================================
 
--- Profiles are public, but only the owning user may write profile fields.
-revoke insert, update, delete on table public.profiles from anon;
-revoke update, delete on table public.profiles from authenticated;
+CREATE OR REPLACE VIEW public.profiles_public
+WITH (security_barrier = true)
+AS
+SELECT
+  id,
+  display_name,
+  username,
+  avatar_url,
+  description
+FROM public.profiles;
 
-grant select on table public.profiles to anon, authenticated;
-grant insert on table public.profiles to authenticated;
-grant update (
+
+-- =====================================================
+-- 3. Profile RLS policies
+-- =====================================================
+
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+
+-- Users can read their own complete profile.
+CREATE POLICY "users_select_own_profile"
+  ON public.profiles
+  FOR SELECT
+  TO authenticated
+  USING ((SELECT auth.uid()) = id);
+
+-- Users can insert only their own profile.
+CREATE POLICY "users_insert_own_profile"
+  ON public.profiles
+  FOR INSERT
+  TO authenticated
+  WITH CHECK ((SELECT auth.uid()) = id);
+
+-- Users can update only their own profile.
+CREATE POLICY "users_update_own_profile"
+  ON public.profiles
+  FOR UPDATE
+  TO authenticated
+  USING ((SELECT auth.uid()) = id)
+  WITH CHECK ((SELECT auth.uid()) = id);
+
+
+-- =====================================================
+-- 4. Permissions
+-- =====================================================
+
+-- Anonymous visitors cannot query the base profiles table.
+REVOKE ALL ON TABLE public.profiles FROM anon;
+
+-- Authenticated users can access their own profile.
+GRANT SELECT ON TABLE public.profiles TO authenticated;
+
+GRANT INSERT ON TABLE public.profiles TO authenticated;
+
+GRANT UPDATE (
   display_name,
   username,
   description,
-  avatar_url,
-  interests,
-  onboarding_completed
-) on table public.profiles to authenticated;
+  avatar_url
+) ON TABLE public.profiles TO authenticated;
 
--- Trigger functions are invoked by the database, never through the API.
-revoke execute on function public.handle_new_user() from public;
-revoke execute on function public.set_updated_at() from public;
+-- Public visitors can read only the columns exposed by the view.
+GRANT SELECT ON TABLE public.profiles_public TO anon, authenticated;
+
+
+-- =====================================================
+-- 5. Trigger function security
+-- =====================================================
+
+REVOKE EXECUTE ON FUNCTION public.handle_new_user() FROM PUBLIC;
+
+REVOKE EXECUTE ON FUNCTION public.set_updated_at() FROM PUBLIC;

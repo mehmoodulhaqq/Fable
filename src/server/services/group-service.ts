@@ -110,7 +110,7 @@ export async function listGroupMembers(
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("group_members")
-    .select("user_id")
+    .select("character_id")
     .eq("group_id", groupId);
 
   if (error) {
@@ -120,19 +120,19 @@ export async function listGroupMembers(
   const members: GroupMember[] = [];
 
   for (const row of data ?? []) {
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("display_name")
-      .eq("id", row.user_id)
+    const { data: character, error: characterError } = await supabase
+      .from("characters")
+      .select("name")
+      .eq("id", row.character_id)
       .maybeSingle();
 
-    if (profileError) {
-      throw profileError;
+    if (characterError) {
+      throw characterError;
     }
 
     members.push({
-      userId: row.user_id,
-      name: profile?.display_name || "A user",
+      userId: row.character_id,
+      name: character?.name || "A character",
     });
   }
 
@@ -142,46 +142,46 @@ export async function listGroupMembers(
 export async function addGroupMember(
   userId: string,
   groupId: string,
-  targetUserId: string,
+  targetCharacterId: string,
 ): Promise<GroupMember> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("group_members")
     .insert({
       group_id: groupId,
-      user_id: targetUserId,
+      character_id: targetCharacterId,
     })
-    .select("group_id, user_id")
+    .select("group_id, character_id")
     .single();
 
   if (error || !data) {
     throw error ?? new Error("Could not add the member.");
   }
 
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("display_name")
-    .eq("id", data.user_id)
+  const { data: character, error: characterError } = await supabase
+    .from("characters")
+    .select("name")
+    .eq("id", data.character_id)
     .maybeSingle();
 
-  if (profileError) {
-    throw profileError;
+  if (characterError) {
+    throw characterError;
   }
 
-  return { userId: data.user_id, name: profile?.display_name || "A user" };
+  return { userId: data.character_id, name: character?.name || "A character" };
 }
 
 export async function removeGroupMember(
   userId: string,
   groupId: string,
-  memberUserId: string,
+  memberCharacterId: string,
 ): Promise<boolean> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("group_members")
     .delete()
     .eq("group_id", groupId)
-    .eq("user_id", memberUserId)
+    .eq("character_id", memberCharacterId)
     .select("group_id");
 
   if (error) {

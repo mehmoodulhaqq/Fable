@@ -1,170 +1,257 @@
--- Stage 8: conversations and their messages. Group conversations arrive in Stage 11.
 
-create table public.conversations (
-  id uuid primary key default gen_random_uuid(),
-  character_id uuid not null references public.characters (id) on delete cascade,
-  creator_id uuid not null references public.profiles (id) on delete set null,
-  started_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  constraint conversations_character_creator_unique
-    unique (character_id, creator_id)
+-- Stage 8: Conversations and their messages.
+-- Group conversations arrive in Stage 11.
+
+CREATE TABLE public.conversations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  character_id UUID NOT NULL REFERENCES public.characters (id) ON DELETE CASCADE,
+  creator_id UUID REFERENCES public.profiles (id) ON DELETE SET NULL,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-create table public.conversation_messages (
-  id uuid primary key default gen_random_uuid(),
-  conversation_id uuid not null references public.conversations (id) on delete cascade,
-  role text not null check (role in ('user', 'assistant')),
-  content text not null,
-  created_at timestamptz not null default now(),
-  constraint conversation_messages_content_length
-    check (char_length(content) <= 4000)
+CREATE TABLE public.conversation_messages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id UUID NOT NULL REFERENCES public.conversations (id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+  content TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT conversation_messages_content_length
+    CHECK (CHAR_LENGTH(content) <= 4000)
 );
 
-alter table public.conversations enable row level security;
-alter table public.conversation_messages enable row level security;
+ALTER TABLE public.conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.conversation_messages ENABLE ROW LEVEL SECURITY;
 
-create trigger conversations_set_updated_at
-  before update on public.conversations
-  for each row
-  execute function public.set_updated_at();
+CREATE TRIGGER conversations_set_updated_at
+  BEFORE UPDATE ON public.conversations
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
 
-create index conversations_character_idx
-  on public.conversations (character_id);
+CREATE INDEX conversations_character_idx
+  ON public.conversations (character_id);
 
-create index conversation_messages_conversation_idx
-  on public.conversation_messages (conversation_id, created_at);
+CREATE INDEX conversation_messages_conversation_idx
+  ON public.conversation_messages (conversation_id, created_at);
 
-create policy "conversations_are_private"
-  on public.conversations
-  for select
-  to authenticated
-  using (creator_id = (select auth.uid()));
+CREATE POLICY "conversations_are_private"
+  ON public.conversations
+  FOR SELECT
+  TO authenticated
+  USING (creator_id = (SELECT auth.uid()));
 
-create policy "conversations_owners_manage"
-  on public.conversations
-  for all
-  to authenticated
-  using (creator_id = (select auth.uid()))
-  with check (creator_id = (select auth.uid()));
+CREATE POLICY "conversations_owners_manage"
+  ON public.conversations
+  FOR ALL
+  TO authenticated
+  USING (creator_id = (SELECT auth.uid()))
+  WITH CHECK (creator_id = (SELECT auth.uid()));
 
-create policy "conversation_messages_are_private"
-  on public.conversation_messages
-  for select
-  to authenticated
-  using (
-    exists (
-      select 1
-      from public.conversations
-      where conversations.id = public.conversation_messages.conversation_id
-        and conversations.creator_id = (select auth.uid())
+CREATE POLICY "conversation_messages_are_private"
+  ON public.conversation_messages
+  FOR SELECT
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.conversations
+      WHERE conversations.id = conversation_messages.conversation_id
+        AND conversations.creator_id = (SELECT auth.uid())
     )
   );
 
-create policy "conversation_messages_owners_manage"
-  on public.conversation_messages
-  for all
-  to authenticated
-  using (
-    exists (
-      select 1
-      from public.conversations
-      where conversations.id = public.conversation_messages.conversation_id
-        and conversations.creator_id = (select auth.uid())
+CREATE POLICY "conversation_messages_owners_manage"
+  ON public.conversation_messages
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.conversations
+      WHERE conversations.id = conversation_messages.conversation_id
+        AND conversations.creator_id = (SELECT auth.uid())
     )
   )
-  with check (
-    exists (
-      select 1
-      from public.conversations
-      where conversations.id = public.conversation_messages.conversation_id
-        and conversations.creator_id = (select auth.uid())
+  WITH CHECK (
+    EXISTS (
+      SELECT 1
+      FROM public.conversations
+      WHERE conversations.id = conversation_messages.conversation_id
+        AND conversations.creator_id = (SELECT auth.uid())
     )
   );
 
-grant select on table public.conversations to authenticated;
-grant select, insert, update, delete on table public.conversation_messages to authenticated;
-revoke all on table public.conversations from anon;
-revoke all on table public.conversation_messages from anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.conversations TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.conversation_messages TO authenticated;
 
--- Stage 11: groups and group memberships.
+REVOKE ALL ON TABLE public.conversations FROM anon;
+REVOKE ALL ON TABLE public.conversation_messages FROM anon;
 
-create table public.groups (
-  id uuid primary key default gen_random_uuid(),
-  name text not null,
-  description text,
-  creator_id uuid not null references public.profiles (id) on delete set null,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  constraint groups_name_length check (char_length(name) between 1 and 60)
+
+-- Stage 11: Groups and group memberships.
+
+CREATE TABLE public.groups (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL,
+  description TEXT,
+  creator_id UUID REFERENCES public.profiles (id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT groups_name_length CHECK (CHAR_LENGTH(name) BETWEEN 1 AND 60)
 );
 
-create table public.group_members (
-  group_id uuid not null references public.groups (id) on delete cascade,
-  user_id uuid not null references public.profiles (id) on delete cascade,
-  primary key (group_id, user_id)
+CREATE TABLE public.group_members (
+  group_id UUID NOT NULL REFERENCES public.groups (id) ON DELETE CASCADE,
+  character_id UUID NOT NULL REFERENCES public.characters (id) ON DELETE CASCADE,
+  PRIMARY KEY (group_id, character_id)
 );
 
-alter table public.groups enable row level security;
-alter table public.group_members enable row level security;
+ALTER TABLE public.groups ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.group_members ENABLE ROW LEVEL SECURITY;
 
-create trigger groups_set_updated_at
-  before update on public.groups
-  for each row
-  execute function public.set_updated_at();
+CREATE TRIGGER groups_set_updated_at
+  BEFORE UPDATE ON public.groups
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
 
-create index groups_creator_idx on public.groups (creator_id);
+CREATE INDEX groups_creator_idx ON public.groups (creator_id);
+CREATE INDEX group_members_group_idx ON public.group_members (group_id);
 
-create index group_members_group_idx
-  on public.group_members (group_id);
 
-create policy "groups_are_private"
-  on public.groups
-  for select
-  to authenticated
-  using (creator_id = (select auth.uid()));
+-- Group conversations for AI character group chats.
 
-create policy "groups_owners_manage"
-  on public.groups
-  for all
-  to authenticated
-  using (creator_id = (select auth.uid()))
-  with check (creator_id = (select auth.uid()));
+CREATE TABLE public.group_conversations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  group_id UUID NOT NULL REFERENCES public.groups (id) ON DELETE CASCADE,
+  creator_id UUID REFERENCES public.profiles (id) ON DELETE SET NULL,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
-create policy "group_members_are_private"
-  on public.group_members
-  for select
-  to authenticated
-  using (
-    exists (
-      select 1
-      from public.groups
-      where groups.id = public.group_members.group_id
-        and groups.creator_id = (select auth.uid())
+CREATE TABLE public.group_conversation_messages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  group_conversation_id UUID NOT NULL REFERENCES public.group_conversations (id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+  content TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.group_conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.group_conversation_messages ENABLE ROW LEVEL SECURITY;
+
+CREATE TRIGGER group_conversations_set_updated_at
+  BEFORE UPDATE ON public.group_conversations
+  FOR EACH ROW
+  EXECUTE FUNCTION public.set_updated_at();
+
+CREATE INDEX group_conversations_group_idx
+  ON public.group_conversations (group_id);
+
+CREATE INDEX group_conversation_messages_conversation_idx
+  ON public.group_conversation_messages (group_conversation_id, created_at);
+
+
+CREATE POLICY "groups_are_private"
+  ON public.groups
+  FOR SELECT
+  TO authenticated
+  USING (creator_id = (SELECT auth.uid()));
+
+CREATE POLICY "groups_owners_manage"
+  ON public.groups
+  FOR ALL
+  TO authenticated
+  USING (creator_id = (SELECT auth.uid()))
+  WITH CHECK (creator_id = (SELECT auth.uid()));
+
+CREATE POLICY "group_members_are_private"
+  ON public.group_members
+  FOR SELECT
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.groups
+      WHERE groups.id = group_members.group_id
+        AND groups.creator_id = (SELECT auth.uid())
     )
   );
 
-create policy "group_members_manage"
-  on public.group_members
-  for all
-  to authenticated
-  using (
-    exists (
-      select 1
-      from public.groups
-      where groups.id = public.group_members.group_id
-        and groups.creator_id = (select auth.uid())
+CREATE POLICY "group_members_manage"
+  ON public.group_members
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.groups
+      WHERE groups.id = group_members.group_id
+        AND groups.creator_id = (SELECT auth.uid())
     )
   )
-  with check (
-    exists (
-      select 1
-      from public.groups
-      where groups.id = public.group_members.group_id
-        and groups.creator_id = (select auth.uid())
+  WITH CHECK (
+    EXISTS (
+      SELECT 1
+      FROM public.groups
+      WHERE groups.id = group_members.group_id
+        AND groups.creator_id = (SELECT auth.uid())
     )
   );
 
-grant select on table public.groups to authenticated;
-grant select, insert, update, delete on table public.group_members to authenticated;
-revoke all on table public.groups from anon;
-revoke all on table public.group_members from anon;
+
+CREATE POLICY "group_conversations_are_private"
+  ON public.group_conversations
+  FOR SELECT
+  TO authenticated
+  USING (creator_id = (SELECT auth.uid()));
+
+CREATE POLICY "group_conversations_owners_manage"
+  ON public.group_conversations
+  FOR ALL
+  TO authenticated
+  USING (creator_id = (SELECT auth.uid()))
+  WITH CHECK (creator_id = (SELECT auth.uid()));
+
+CREATE POLICY "group_conversation_messages_are_private"
+  ON public.group_conversation_messages
+  FOR SELECT
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.group_conversations
+      WHERE group_conversations.id = group_conversation_messages.group_conversation_id
+        AND group_conversations.creator_id = (SELECT auth.uid())
+    )
+  );
+
+CREATE POLICY "group_conversation_messages_owners_manage"
+  ON public.group_conversation_messages
+  FOR ALL
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.group_conversations
+      WHERE group_conversations.id = group_conversation_messages.group_conversation_id
+        AND group_conversations.creator_id = (SELECT auth.uid())
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1
+      FROM public.group_conversations
+      WHERE group_conversations.id = group_conversation_messages.group_conversation_id
+        AND group_conversations.creator_id = (SELECT auth.uid())
+    )
+  );
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.groups TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.group_members TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.group_conversations TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.group_conversation_messages TO authenticated;
+
+REVOKE ALL ON TABLE public.groups FROM anon;
+REVOKE ALL ON TABLE public.group_members FROM anon;
+REVOKE ALL ON TABLE public.group_conversations FROM anon;
+REVOKE ALL ON TABLE public.group_conversation_messages FROM anon;

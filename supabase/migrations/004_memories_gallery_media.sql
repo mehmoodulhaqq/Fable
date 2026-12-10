@@ -79,17 +79,7 @@ create policy "memories_are_readable"
   on public.memories
   for select
   to authenticated
-  using (
-    exists (
-      select 1
-      from public.characters
-      where characters.id = public.memories.character_id
-        and (
-          characters.visibility = 'public'
-          or characters.creator_id = (select auth.uid())
-        )
-    )
-  );
+  using (user_id = (select auth.uid()));
 
 create policy "users_add_own_memories"
   on public.memories

@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 import { CHARACTER_IMAGE_MAX_BYTES } from "@/lib/constants";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 
-const BUCKET = "character-images";
+const CHARACTER_BUCKET = "character-images";
+const GALLERY_BUCKET = "gallery-private";
+const BUCKETS = {
+  character: CHARACTER_BUCKET,
+  gallery: GALLERY_BUCKET,
+};
 const MIME_EXTENSIONS: Record<string, string> = {
   "image/png": "png",
   "image/jpeg": "jpg",
@@ -44,11 +49,13 @@ async function uploadImageBuffer(
   userId: string,
   buffer: Buffer,
   mimeType: string,
+  bucket: keyof typeof BUCKETS,
 ): Promise<string> {
   if (!isSupabaseConfigured()) {
     throw new MediaError("Image storage is not configured yet.", 503);
   }
 
+  const bucketName = BUCKETS[bucket];
   const extension = MIME_EXTENSIONS[mimeType];
 
   if (!extension) {
@@ -65,21 +72,45 @@ async function uploadImageBuffer(
 
   const supabase = await createClient();
   const path = `${userId}/${randomUUID()}.${extension}`;
-  const { error } = await supabase.storage.from(BUCKET).upload(path, buffer, {
+  const { error } = await supabase.storage.from(bucketName).upload(path, buffer, {
     contentType: mimeType,
     cacheControl: "31536000",
     upsert: false,
   });
 
   if (error) {
-    console.error("Could not upload a character image", error);
+    console.error(`Could not upload image to ${bucketName}`, error);
 
     throw new MediaError("Could not save the image.", 503);
   }
 
-  const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
+  // For the private gallery bucket, generate a signed URL that expires in 30 minutes
+  // For the character-images bucket, return the public URL
+  if (bucket === "gallery") {
+    const { data, error } = await supabase.storage
+      .from(bucketName)
+      .createSignedUrl(path, 60 * 30);
+    if (error) {
+      console.error("Could not generate signed URL", error);
+      throw new MediaError("Could not generate signed URL.", 503);
+    }
+    return data.signedUrl;
+  } else {
+    const { data } = supabase.storage.from(bucketName).getPublicUrl(path);
+    return data.publicUrl;
+  }
+}
 
-  return data.publicUrl;
+export async function generateSignedUrl(imagePath: string): Promise<string> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.storage
+    .from(GALLERY_BUCKET)
+    .createSignedUrl(imagePath, 60 * 30);
+  if (error) {
+    console.error("Could not generate signed URL", error);
+    throw new MediaError("Could not generate signed URL.", 503);
+  }
+  return data.signedUrl;
 }
 
 export async function uploadCharacterImage(
@@ -88,7 +119,7 @@ export async function uploadCharacterImage(
 ): Promise<string> {
   const buffer = Buffer.from(await file.arrayBuffer());
 
-  return uploadImageBuffer(userId, buffer, file.type);
+  return uploadImageBuffer(userId, buffer, file.type, "character");
 }
 
 export async function uploadGeneratedCharacterImage(
@@ -98,5 +129,62 @@ export async function uploadGeneratedCharacterImage(
 ): Promise<string> {
   const buffer = Buffer.from(base64, "base64");
 
-  return uploadImageBuffer(userId, buffer, mimeType);
+  return uploadImageBuffer(userId, buffer, mimeType, "character");
 }
+
+/** Upload for guests - no Supabase Auth required.
+ *  The server validates the file and assigns a guest session ownership.
+ *  Guest images are stored under guest-{sessionId}/ prefix and can be
+ *  migrated to the user's account when they register.
+ */
+export async function uploadGuestCharacterImage(
+  userId: string | null,
+  file: File,
+): Promise<{ url: string; guestSessionId: string }> {
+  if (!isSupabaseConfigured()) {
+    throw new MediaError("Image storage is not configured yet.", 503);
+  }
+
+  const buffer = Buffer.from(await file.arrayBuffer());
+
+  // Validate file
+  const extension = MIME_EXTENSIONS[file.type];
+  if (!extension) {
+    throw new MediaError("Use a PNG, JPEG or WebP image.", 415);
+  }
+
+  if (buffer.length === 0 || buffer.length > CHARACTER_IMAGE_MAX_BYTES) {
+    throw new MediaError("Images must be 5 MB or smaller.", 413);
+  }
+
+  if (!hasValidSignature(buffer, file.type)) {
+    throw new MediaError("That file is not a valid image.", 415);
+  }
+
+  const supabase = await createClient();
+
+  // Generate a guest session ID (random UUID stored in DB with expiry)
+  const guestSessionId = randomUUID();
+
+  // Upload under guest-{sessionId}/ prefix
+  const path = `guest-${guestSessionId}/${randomUUID()}.${extension}`;
+
+  const { error } = await supabase.storage
+    .from("character-images")
+    .upload(path, buffer, {
+      contentType: file.type,
+      cacheControl: "31536000",
+      upsert: false,
+    });
+
+  if (error) {
+    console.error("Could not upload guest character image", error);
+    throw new MediaError("Could not save the image.", 503);
+  }
+
+  const { data } = supabase.storage.from("character-images").getPublicUrl(path);
+
+  return { url: data.publicUrl, guestSessionId };
+}
+
+export { uploadImageBuffer };

@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { generateSignedUrl } from "@/server/services/media-service";
 
 export interface GalleryItem {
   id: string;
@@ -20,11 +21,23 @@ export async function listGalleryItemsForUser(
     throw error;
   }
 
-  return (data ?? []).map((item) => ({
+  if (!data || data.length === 0) {
+    return [];
+  }
+
+  // Generate signed URLs for private gallery images
+  const signedUrls: string[] = [];
+  for (const item of data) {
+    signedUrls.push(await generateSignedUrl(item.image_url));
+  }
+
+  const items = data.map((item, i) => ({
     id: item.id,
-    imageUrl: item.image_url,
+    imageUrl: signedUrls[i],
     createdAt: item.created_at,
   }));
+
+  return items;
 }
 
 export async function getGalleryItem(id: string): Promise<GalleryItem | null> {
@@ -39,9 +52,15 @@ export async function getGalleryItem(id: string): Promise<GalleryItem | null> {
     throw error;
   }
 
-  return data
-    ? { id: data.id, imageUrl: data.image_url, createdAt: data.created_at }
-    : null;
+  if (data) {
+    return {
+      id: data.id,
+      imageUrl: await generateSignedUrl(data.image_url),
+      createdAt: data.created_at,
+    };
+  }
+
+  return null;
 }
 
 export async function addGalleryItem(
@@ -64,7 +83,7 @@ export async function addGalleryItem(
 
   return {
     id: data.id,
-    imageUrl: data.image_url,
+    imageUrl: await generateSignedUrl(data.image_url),
     createdAt: data.created_at,
   };
 }

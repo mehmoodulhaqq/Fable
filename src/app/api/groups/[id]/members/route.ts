@@ -71,16 +71,16 @@ export async function POST(
       );
     }
 
-    const { user_id } = body as Record<string, unknown>;
+    const { character_id } = body as Record<string, unknown>;
 
-    if (typeof user_id !== "string" || !user_id.trim()) {
+    if (typeof character_id !== "string" || !character_id.trim()) {
       return NextResponse.json(
-        { error: "A user id is required." },
+        { error: "A character id is required." },
         { status: 400 },
       );
     }
 
-    await addGroupMember(user.id, id, user_id);
+    await addGroupMember(user.id, id, character_id);
 
     return NextResponse.json({ ok: true });
   } catch (error) {
@@ -103,16 +103,16 @@ export async function DELETE(
     const user = await requireUser();
     const { id } = await params;
     const { searchParams } = new URL(request.url);
-    const userId = searchParams.get("user_id");
+    const characterId = searchParams.get("character_id");
 
-    if (!userId) {
+    if (!characterId) {
       return NextResponse.json(
-        { error: "A user id is required." },
+        { error: "A character id is required." },
         { status: 400 },
       );
     }
 
-    await removeGroupMember(user.id, id, userId);
+    await removeGroupMember(user.id, id, characterId);
 
     return NextResponse.json({ ok: true });
   } catch (error) {
