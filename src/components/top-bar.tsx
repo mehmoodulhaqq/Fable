@@ -1,11 +1,11 @@
 
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
+import { BrandMark } from "@/components/brand-mark";
 import { APP_NAME, ROUTES } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
@@ -28,21 +28,13 @@ export function TopBar() {
   return (
     <header className="sticky top-0 z-40 border-b border-border/70 bg-background/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
       <div className="mx-auto flex min-h-[68px] w-full max-w-[1600px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-        {/* Brand */}
         <Link
           href={ROUTES.home}
           aria-label={`${APP_NAME} home`}
           className="group flex min-h-11 shrink-0 items-center gap-2.5"
         >
           <span className="flex size-9 items-center justify-center rounded-xl bg-primary/10 transition-colors group-hover:bg-primary/15">
-            <Image
-              src="/brand/mark.svg"
-              alt=""
-              width={25}
-              height={25}
-              unoptimized
-              priority
-            />
+            <BrandMark className="size-[25px] transition-transform duration-300 group-hover:scale-110" />
           </span>
 
           <span className="text-xl font-bold tracking-tight text-foreground">
@@ -50,7 +42,6 @@ export function TopBar() {
           </span>
         </Link>
 
-        {/* Desktop actions */}
         <div className="hidden items-center gap-3 md:flex">
           <Link
             href="/characters/new"
@@ -71,7 +62,6 @@ export function TopBar() {
           </Link>
         </div>
 
-        {/* Mobile menu toggle */}
         <button
           type="button"
           aria-label={menuOpen ? "Close menu" : "Open menu"}
@@ -105,7 +95,6 @@ export function TopBar() {
         </button>
       </div>
 
-      {/* Mobile navigation */}
       {menuOpen && (
         <nav
           id="topbar-menu"
@@ -126,11 +115,10 @@ export function TopBar() {
                     "flex min-h-11 items-center justify-between rounded-xl px-4 text-sm font-medium transition-colors",
                     active
                       ? "bg-primary/10 text-primary"
-                      : "text-muted hover:bg-surface hover:text-foreground"
+                      : "text-muted hover:bg-surface hover:text-foreground",
                   )}
                 >
                   {link.label}
-
                   {active && (
                     <span className="size-1.5 rounded-full bg-primary" />
                   )}
