@@ -1,3 +1,4 @@
+
 import {
   CHARACTER_DEFINITION_MAX_LENGTH,
   CHARACTER_DESCRIPTION_MAX_LENGTH,
@@ -49,6 +50,11 @@ export interface EditableCharacter extends CharacterProfile {
   definition: string;
   speakingStyle: string;
   categoryIds: string[];
+}
+
+export interface CharacterPromptDetails {
+  definition: string;
+  speakingStyle: string;
 }
 
 export class CharacterError extends Error {
@@ -153,6 +159,7 @@ export function parseCharacterInput(raw: unknown): CharacterValidation {
   const rawCategoryIds = Array.isArray(body.categoryIds)
     ? body.categoryIds
     : [];
+
   const categoryIds = [
     ...new Set(
       rawCategoryIds.filter(
@@ -192,12 +199,15 @@ export function parseCharacterInput(raw: unknown): CharacterValidation {
 const profileColumns =
   "id, creator_id, name, tagline, description, avatar_url, visibility, chat_count, created_at";
 
-async function loadCategories(categoryIds: string[]): Promise<CharacterCategory[]> {
+async function loadCategories(
+  categoryIds: string[],
+): Promise<CharacterCategory[]> {
   if (categoryIds.length === 0) {
     return [];
   }
 
   const supabase = await createClient();
+
   const { data, error } = await supabase
     .from("categories")
     .select("id, name")
@@ -219,6 +229,7 @@ export async function getCharacterProfile(
   }
 
   const supabase = await createClient();
+
   const { data: character, error } = await supabase
     .from("characters")
     .select(profileColumns)
@@ -239,11 +250,13 @@ export async function getCharacterProfile(
       .from("character_categories")
       .select("category_id")
       .eq("character_id", characterId),
+
     supabase
       .from("character_greetings")
       .select("content")
       .eq("character_id", characterId)
       .order("sort_order", { ascending: true }),
+
     character.creator_id
       ? supabase
           .from("profiles")
@@ -261,7 +274,10 @@ export async function getCharacterProfile(
     console.error("Could not load character greetings", greetingsResult.error);
   }
 
-  const categoryIds = (linksResult.data ?? []).map((link) => link.category_id);
+  const categoryIds = (linksResult.data ?? []).map(
+    (link) => link.category_id,
+  );
+
   let categories: CharacterCategory[] = [];
 
   try {
@@ -284,8 +300,52 @@ export async function getCharacterProfile(
     creatorName: creator?.display_name || "Fable",
     creatorUsername: creator?.username ?? null,
     categories,
-    greetings: (greetingsResult.data ?? []).map((greeting) => greeting.content),
+    greetings: (greetingsResult.data ?? []).map(
+      (greeting) => greeting.content,
+    ),
     createdAt: character.created_at,
+  };
+}
+
+/**
+ * Retrieves private roleplay details for an authorized chat.
+ *
+ * Public characters may be chatted with by anyone.
+ * Private characters may only be chatted with by their creator.
+ *
+ * The returned details stay on the server and are not added to
+ * the public CharacterProfile response.
+ */
+export async function getCharacterPromptDetails(
+  characterId: string,
+  userId: string | null,
+): Promise<CharacterPromptDetails | null> {
+  const profile = await getCharacterProfile(characterId);
+
+  if (!profile) {
+    return null;
+  }
+
+  if (profile.visibility === "private" && profile.creatorId !== userId) {
+    return null;
+  }
+
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("character_private_details")
+    .select("definition, speaking_style")
+    .eq("character_id", characterId)
+    .maybeSingle();
+
+  if (error) {
+    console.error("Could not load character prompt details", error);
+    return null;
+  }
+
+  return {
+    definition: data?.definition ?? "",
+    speakingStyle: data?.speaking_style ?? "",
   };
 }
 
@@ -300,12 +360,14 @@ export async function getEditableCharacter(
   }
 
   const supabase = await createClient();
+
   const [detailsResult, linksResult] = await Promise.all([
     supabase
       .from("character_private_details")
       .select("definition, speaking_style")
       .eq("character_id", characterId)
       .maybeSingle(),
+
     supabase
       .from("character_categories")
       .select("category_id")
@@ -324,7 +386,9 @@ export async function getEditableCharacter(
     ...profile,
     definition: detailsResult.data?.definition ?? "",
     speakingStyle: detailsResult.data?.speaking_style ?? "",
-    categoryIds: (linksResult.data ?? []).map((link) => link.category_id),
+    categoryIds: (linksResult.data ?? []).map(
+      (link) => link.category_id,
+    ),
   };
 }
 
@@ -333,6 +397,7 @@ export async function createCharacter(
   input: CharacterInput,
 ): Promise<string> {
   const supabase = await createClient();
+
   const { data, error } = await supabase
     .from("characters")
     .insert({
@@ -348,7 +413,6 @@ export async function createCharacter(
 
   if (error || !data) {
     console.error("Could not create a character", error);
-
     throw new CharacterError("Could not create the character.", 500);
   }
 
@@ -389,6 +453,7 @@ export async function createCharacter(
     }
   } catch (error) {
     console.error("Could not finish creating the character", error);
+
     await supabase
       .from("characters")
       .delete()
@@ -407,6 +472,7 @@ export async function updateCharacter(
   input: CharacterInput,
 ): Promise<void> {
   const supabase = await createClient();
+
   const { data: existing, error: readError } = await supabase
     .from("characters")
     .select("id, creator_id")
@@ -415,7 +481,6 @@ export async function updateCharacter(
 
   if (readError) {
     console.error("Could not load a character for editing", readError);
-
     throw new CharacterError("Could not save the character.", 500);
   }
 
@@ -437,7 +502,6 @@ export async function updateCharacter(
 
   if (updateError) {
     console.error("Could not update a character", updateError);
-
     throw new CharacterError("Could not save the character.", 500);
   }
 
@@ -452,7 +516,6 @@ export async function updateCharacter(
 
   if (details.error) {
     console.error("Could not update character details", details.error);
-
     throw new CharacterError("Could not save the character.", 500);
   }
 
@@ -462,8 +525,10 @@ export async function updateCharacter(
     .eq("character_id", characterId);
 
   if (deleteGreetingsError) {
-    console.error("Could not replace character greetings", deleteGreetingsError);
-
+    console.error(
+      "Could not replace character greetings",
+      deleteGreetingsError,
+    );
     throw new CharacterError("Could not save the character.", 500);
   }
 
@@ -477,7 +542,6 @@ export async function updateCharacter(
 
   if (greetings.error) {
     console.error("Could not save character greetings", greetings.error);
-
     throw new CharacterError("Could not save the character.", 500);
   }
 
@@ -491,7 +555,6 @@ export async function updateCharacter(
       "Could not replace character categories",
       deleteCategoriesError,
     );
-
     throw new CharacterError("Could not save the character.", 500);
   }
 
@@ -505,7 +568,6 @@ export async function updateCharacter(
 
     if (categories.error) {
       console.error("Could not save character categories", categories.error);
-
       throw new CharacterError("Could not save the character.", 500);
     }
   }

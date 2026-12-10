@@ -223,6 +223,7 @@ export function ChatWorkspace({
       createdAt: new Date().toISOString(),
     };
 
+    const streamingMessageId = `streaming-${Date.now()}`;
     const previousMessages = messages;
 
     if (!retryMessageId) {
@@ -257,31 +258,135 @@ export function ChatWorkspace({
         body: JSON.stringify(body),
       });
 
-      const payload: unknown = await response.json().catch(() => null);
-
       if (!response.ok) {
-        const errorText =
-          payload && typeof payload === "object"
-            ? ((payload as { error?: unknown }).error as string | undefined) ??
-              "Could not send the message. Try again."
-            : "Could not send the message. Try again.";
+        const responseText = await response.text();
+        let errorText = "Could not send the message. Try again.";
+
+        try {
+          const payload: unknown = JSON.parse(responseText);
+
+          if (payload && typeof payload === "object") {
+            const serverError = (payload as { error?: unknown }).error;
+
+            if (typeof serverError === "string") {
+              errorText = serverError;
+            }
+          }
+        } catch {
+          // Keep the fallback error message when the response is not JSON.
+        }
 
         setMessages(previousMessages);
         setError(errorText);
         return;
       }
 
-      const next =
-        payload && typeof payload === "object"
-          ? (payload as { conversation?: Conversation | GuestConversation })
-              .conversation
-          : undefined;
-
-      if (!next) {
-        setMessages(previousMessages);
-        setError("Could not read the reply. Try again.");
-        return;
+      if (!response.body) {
+        throw new Error("Your browser could not read the response stream.");
       }
+
+      setMessages((current) => [
+        ...current,
+        {
+          id: streamingMessageId,
+          role: "assistant",
+          content: "",
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+
+      let buffer = "";
+      let completedConversation: Conversation | GuestConversation | null = null;
+      let streamError: string | null = null;
+
+      function processEvent(line: string) {
+        const trimmedLine = line.trim();
+
+        if (!trimmedLine) return;
+
+        let event: unknown;
+
+        try {
+          event = JSON.parse(trimmedLine);
+        } catch {
+          throw new Error("The server sent an invalid streaming response.");
+        }
+
+        if (!event || typeof event !== "object") return;
+
+        const typedEvent = event as {
+          type?: unknown;
+          text?: unknown;
+          error?: unknown;
+          conversation?: Conversation | GuestConversation;
+        };
+
+        if (typedEvent.type === "chunk") {
+          if (typeof typedEvent.text !== "string") return;
+
+          setMessages((current) =>
+            current.map((message) =>
+              message.id === streamingMessageId
+                ? {
+                    ...message,
+                    content: message.content + typedEvent.text,
+                  }
+                : message,
+            ),
+          );
+        } else if (typedEvent.type === "done") {
+          if (typedEvent.conversation) {
+            completedConversation = typedEvent.conversation;
+          }
+        } else if (typedEvent.type === "error") {
+          streamError =
+            typeof typedEvent.error === "string"
+              ? typedEvent.error
+              : "The character could not generate a reply.";
+        }
+      }
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+
+          for (const line of lines) {
+            processEvent(line);
+
+            if (streamError) break;
+          }
+
+          if (streamError) break;
+        }
+
+        buffer += decoder.decode();
+
+        if (!streamError && buffer.trim()) {
+          processEvent(buffer);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+
+      if (streamError) {
+        throw new Error(streamError);
+      }
+
+      if (!completedConversation) {
+        throw new Error("The character's reply could not be completed.");
+      }
+
+      const next = completedConversation;
 
       setMessages(next.messages);
 
@@ -308,10 +413,13 @@ export function ChatWorkspace({
       }
 
       setDraft("");
-    } catch {
+    } catch (failure) {
       setMessages(previousMessages);
+
       setError(
-        "Could not send the message. Check your connection and try again.",
+        failure instanceof Error
+          ? failure.message
+          : "Could not send the message. Check your connection and try again.",
       );
     } finally {
       setSending(false);
@@ -398,7 +506,6 @@ export function ChatWorkspace({
       setDeleting(false);
     }
   }
-
 
   return (
     <div className="fixed inset-0 z-[100] flex h-[100dvh] w-screen flex-col overflow-hidden bg-background">
@@ -493,11 +600,11 @@ export function ChatWorkspace({
         </div>
       </header>
 
-     {/* Character navigation */}
-<CharacterWorkspaceNav
-  characterId={characterId}
-  conversationId={conversation.id}
-/>
+      {/* Character navigation */}
+      <CharacterWorkspaceNav
+        characterId={characterId}
+        conversationId={conversation.id}
+      />
 
       {/* Conversation */}
       <main className="relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth px-4 pb-8 pt-4 sm:px-8 sm:pt-6 lg:px-12">
@@ -738,33 +845,33 @@ export function ChatWorkspace({
             className="flex items-end gap-2 rounded-[1.6rem] border border-border/80 bg-surface/95 p-2 shadow-xl shadow-black/15 backdrop-blur-2xl transition focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 sm:gap-3 sm:p-2.5"
           >
             <div className="min-w-0 flex-1 pl-1">
-           <TextArea
-  ref={textareaRef}
-  label="Your message"
-  visuallyHiddenLabel
-  compact
-  name="message"
-  value={draft}
-  onChange={(event) => setDraft(event.target.value)}
-  onKeyDown={(event) => {
-    if (
-      event.key === "Enter" &&
-      !event.shiftKey &&
-      !event.nativeEvent.isComposing
-    ) {
-      event.preventDefault();
+              <TextArea
+                ref={textareaRef}
+                label="Your message"
+                visuallyHiddenLabel
+                compact
+                name="message"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    event.preventDefault();
 
-      if (draft.trim() && !sending) {
-        void sendMessage(draft);
-      }
-    }
-  }}
-  maxLength={4000}
-  rows={1}
-  placeholder={`Message ${characterName}…`}
-  disabled={sending}
-  className="min-h-12 max-h-36 border-0 bg-transparent px-2 py-3 text-[15px] shadow-none placeholder:text-muted/70 focus-visible:ring-0"
-/>
+                    if (draft.trim() && !sending) {
+                      void sendMessage(draft);
+                    }
+                  }
+                }}
+                maxLength={4000}
+                rows={1}
+                placeholder={`Message ${characterName}…`}
+                disabled={sending}
+                className="min-h-12 max-h-36 border-0 bg-transparent px-2 py-3 text-[15px] shadow-none placeholder:text-muted/70 focus-visible:ring-0"
+              />
             </div>
 
             <Button

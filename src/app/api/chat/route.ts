@@ -1,10 +1,11 @@
+
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 
 import { isSupabaseConfigured } from "@/lib/supabase/server";
 import {
   getCharacterProfile,
-  getEditableCharacter,
+  getCharacterPromptDetails,
 } from "@/server/services/character-service";
 import {
   addAssistantMessage,
@@ -155,6 +156,7 @@ function streamResponse(
         }
       }
     },
+
     cancel() {
       cancelled = true;
     },
@@ -222,7 +224,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // An authenticated user must never be treated as a guest
+    // Authenticated users must never be treated as guests
     // just because an old guest cookie exists.
     const user = await getCurrentUser().catch(() => null);
 
@@ -261,12 +263,25 @@ export async function POST(request: Request) {
       );
     }
 
+    // Guests can only chat with public characters.
     if (isGuest && character.visibility !== "public") {
       return NextResponse.json(
         {
-          error:
-            "This character is private and not accessible to guests.",
+          error: "This character is private and not accessible to guests.",
         },
+        { status: 403 },
+      );
+    }
+
+    // Signed-in users may chat with public characters.
+    // Private characters are restricted to their creator.
+    if (
+      !isGuest &&
+      character.visibility === "private" &&
+      character.creatorId !== user?.id
+    ) {
+      return NextResponse.json(
+        { error: "This character is private." },
         { status: 403 },
       );
     }
@@ -280,50 +295,18 @@ export async function POST(request: Request) {
     if (isGuest) {
       guestPreviousMessages = parseHistory(history);
 
+      // Guest history is supplied by the client. During retry,
+      // the frontend sends only the messages before the user
+      // message being retried, along with that original message.
+      // Do not search for retryMessageId in this shortened history.
       if (
         typeof retryMessageId === "string" &&
         retryMessageId.trim()
       ) {
-        const targetIndex = guestPreviousMessages.findIndex(
-          (item) =>
-            item.id === retryMessageId.trim() &&
-            item.role === "assistant",
-        );
-
-        if (targetIndex < 0) {
-          return NextResponse.json(
-            { error: "Reply not found." },
-            { status: 404 },
-          );
-        }
-
-        let retryUserIndex = targetIndex - 1;
-
-        while (
-          retryUserIndex >= 0 &&
-          guestPreviousMessages[retryUserIndex].role !== "user"
-        ) {
-          retryUserIndex--;
-        }
-
-        if (retryUserIndex < 0) {
-          return NextResponse.json(
-            { error: "Could not find the message to retry." },
-            { status: 400 },
-          );
-        }
-
-        trimmedMessage = guestPreviousMessages[
-          retryUserIndex
-        ].content.trim();
-
-        guestPreviousMessages = guestPreviousMessages.slice(
-          0,
-          retryUserIndex,
-        );
+        previousTurns = toTurns(guestPreviousMessages);
+      } else {
+        previousTurns = toTurns(guestPreviousMessages);
       }
-
-      previousTurns = toTurns(guestPreviousMessages);
     } else {
       const userId = user!.id;
 
@@ -406,11 +389,16 @@ export async function POST(request: Request) {
       }
     }
 
-    let definition = "";
-    let speakingStyle = "";
+    // Retrieve roleplay details on the server, separately from
+    // the public character profile.
+    const promptDetails = await getCharacterPromptDetails(
+      characterId,
+      user?.id ?? null,
+    );
 
-    if (isGuest) {
-      definition = [
+    const definition =
+      promptDetails?.definition ||
+      [
         `Name: ${character.name}`,
         character.tagline ? `Tagline: ${character.tagline}` : "",
         character.description
@@ -419,21 +407,8 @@ export async function POST(request: Request) {
       ]
         .filter(Boolean)
         .join("\n");
-    } else {
-      try {
-        const editable = user
-          ? await getEditableCharacter(user.id, characterId)
-          : null;
 
-        if (editable) {
-          definition = editable.definition;
-          speakingStyle = editable.speakingStyle;
-        }
-      } catch {
-        // Continue with public character details if editable data
-        // cannot be loaded.
-      }
-    }
+    const speakingStyle = promptDetails?.speakingStyle ?? "";
 
     const context = buildContext({ turns: previousTurns });
 
