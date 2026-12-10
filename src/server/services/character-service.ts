@@ -1,0 +1,512 @@
+import {
+  CHARACTER_DEFINITION_MAX_LENGTH,
+  CHARACTER_DESCRIPTION_MAX_LENGTH,
+  CHARACTER_GREETING_MAX_LENGTH,
+  CHARACTER_NAME_MAX_LENGTH,
+  CHARACTER_SPEAKING_STYLE_MAX_LENGTH,
+  CHARACTER_TAGLINE_MAX_LENGTH,
+  INTEREST_IDS,
+} from "@/lib/constants";
+import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
+import { normalizeText } from "@/lib/validation";
+
+export type CharacterVisibility = "public" | "private";
+
+export interface CharacterInput {
+  name: string;
+  tagline: string;
+  description: string;
+  definition: string;
+  speakingStyle: string;
+  visibility: CharacterVisibility;
+  greetings: string[];
+  categoryIds: string[];
+  avatarUrl: string | null;
+}
+
+export interface CharacterCategory {
+  id: string;
+  name: string;
+}
+
+export interface CharacterProfile {
+  id: string;
+  name: string;
+  tagline: string;
+  description: string;
+  avatarUrl: string | null;
+  visibility: CharacterVisibility;
+  chatCount: number;
+  creatorId: string | null;
+  creatorName: string;
+  creatorUsername: string | null;
+  categories: CharacterCategory[];
+  greetings: string[];
+  createdAt: string;
+}
+
+export interface EditableCharacter extends CharacterProfile {
+  definition: string;
+  speakingStyle: string;
+  categoryIds: string[];
+}
+
+export class CharacterError extends Error {
+  readonly status: 400 | 403 | 404 | 500;
+
+  constructor(message: string, status: 400 | 403 | 404 | 500 = 400) {
+    super(message);
+    this.name = "CharacterError";
+    this.status = status;
+  }
+}
+
+export interface CharacterValidation {
+  values: CharacterInput;
+  errors: Record<string, string>;
+}
+
+function readText(value: unknown): string {
+  return typeof value === "string" ? normalizeText(value) : "";
+}
+
+function readAvatarUrl(value: unknown, errors: Record<string, string>) {
+  const raw = typeof value === "string" ? value.trim() : "";
+
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    const url = new URL(raw);
+
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      throw new Error("Unsupported protocol");
+    }
+
+    return url.toString();
+  } catch {
+    errors.avatarUrl = "Use a valid image URL.";
+    return null;
+  }
+}
+
+export function parseCharacterInput(raw: unknown): CharacterValidation {
+  const body =
+    raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const errors: Record<string, string> = {};
+
+  const name = readText(body.name);
+  const tagline = readText(body.tagline);
+  const description = readText(body.description);
+  const definition = readText(body.definition);
+  const speakingStyle = readText(body.speakingStyle);
+
+  if (!name) {
+    errors.name = "Character name is required.";
+  } else if (name.length > CHARACTER_NAME_MAX_LENGTH) {
+    errors.name = `Character name must be ${CHARACTER_NAME_MAX_LENGTH} characters or fewer.`;
+  }
+
+  if (!tagline) {
+    errors.tagline = "Tagline is required.";
+  } else if (tagline.length > CHARACTER_TAGLINE_MAX_LENGTH) {
+    errors.tagline = `Tagline must be ${CHARACTER_TAGLINE_MAX_LENGTH} characters or fewer.`;
+  }
+
+  if (!description) {
+    errors.description = "Description is required.";
+  } else if (description.length > CHARACTER_DESCRIPTION_MAX_LENGTH) {
+    errors.description = `Description must be ${CHARACTER_DESCRIPTION_MAX_LENGTH} characters or fewer.`;
+  }
+
+  if (!definition) {
+    errors.definition = "Character definition is required.";
+  } else if (definition.length > CHARACTER_DEFINITION_MAX_LENGTH) {
+    errors.definition = `Character definition must be ${CHARACTER_DEFINITION_MAX_LENGTH} characters or fewer.`;
+  }
+
+  if (!speakingStyle) {
+    errors.speakingStyle = "Speaking style is required.";
+  } else if (speakingStyle.length > CHARACTER_SPEAKING_STYLE_MAX_LENGTH) {
+    errors.speakingStyle = `Speaking style must be ${CHARACTER_SPEAKING_STYLE_MAX_LENGTH} characters or fewer.`;
+  }
+
+  const rawGreetings = Array.isArray(body.greetings) ? body.greetings : [];
+  const greetings = [
+    ...new Set(
+      rawGreetings
+        .filter((greeting): greeting is string => typeof greeting === "string")
+        .map(normalizeText)
+        .filter(Boolean),
+    ),
+  ];
+
+  if (greetings.length === 0) {
+    errors.greetings = "Add at least one greeting.";
+  } else if (
+    greetings.some((greeting) => greeting.length > CHARACTER_GREETING_MAX_LENGTH)
+  ) {
+    errors.greetings = `Greetings must be ${CHARACTER_GREETING_MAX_LENGTH} characters or fewer.`;
+  }
+
+  const rawCategoryIds = Array.isArray(body.categoryIds)
+    ? body.categoryIds
+    : [];
+  const categoryIds = [
+    ...new Set(
+      rawCategoryIds.filter(
+        (id): id is string => typeof id === "string" && INTEREST_IDS.has(id),
+      ),
+    ),
+  ];
+
+  const rawVisibility = body.visibility;
+  const visibility: CharacterVisibility =
+    rawVisibility === "private" ? "private" : "public";
+
+  if (
+    rawVisibility !== undefined &&
+    rawVisibility !== "public" &&
+    rawVisibility !== "private"
+  ) {
+    errors.visibility = "Choose public or private.";
+  }
+
+  return {
+    values: {
+      name,
+      tagline,
+      description,
+      definition,
+      speakingStyle,
+      visibility,
+      greetings,
+      categoryIds,
+      avatarUrl: readAvatarUrl(body.avatarUrl, errors),
+    },
+    errors,
+  };
+}
+
+const profileColumns =
+  "id, creator_id, name, tagline, description, avatar_url, visibility, chat_count, created_at";
+
+async function loadCategories(categoryIds: string[]): Promise<CharacterCategory[]> {
+  if (categoryIds.length === 0) {
+    return [];
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("categories")
+    .select("id, name")
+    .in("id", categoryIds)
+    .order("sort_order", { ascending: true });
+
+  if (error) {
+    throw error;
+  }
+
+  return data ?? [];
+}
+
+export async function getCharacterProfile(
+  characterId: string,
+): Promise<CharacterProfile | null> {
+  if (!isSupabaseConfigured()) {
+    return null;
+  }
+
+  const supabase = await createClient();
+  const { data: character, error } = await supabase
+    .from("characters")
+    .select(profileColumns)
+    .eq("id", characterId)
+    .maybeSingle();
+
+  if (error) {
+    console.error("Could not load a character", error);
+    return null;
+  }
+
+  if (!character) {
+    return null;
+  }
+
+  const [linksResult, greetingsResult, creatorResult] = await Promise.all([
+    supabase
+      .from("character_categories")
+      .select("category_id")
+      .eq("character_id", characterId),
+    supabase
+      .from("character_greetings")
+      .select("content")
+      .eq("character_id", characterId)
+      .order("sort_order", { ascending: true }),
+    character.creator_id
+      ? supabase
+          .from("profiles")
+          .select("display_name, username")
+          .eq("id", character.creator_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+
+  if (linksResult.error) {
+    console.error("Could not load character categories", linksResult.error);
+  }
+
+  if (greetingsResult.error) {
+    console.error("Could not load character greetings", greetingsResult.error);
+  }
+
+  const categoryIds = (linksResult.data ?? []).map((link) => link.category_id);
+  let categories: CharacterCategory[] = [];
+
+  try {
+    categories = await loadCategories(categoryIds);
+  } catch (error) {
+    console.error("Could not load categories", error);
+  }
+
+  const creator = creatorResult.data;
+
+  return {
+    id: character.id,
+    name: character.name,
+    tagline: character.tagline,
+    description: character.description,
+    avatarUrl: character.avatar_url,
+    visibility: character.visibility,
+    chatCount: character.chat_count,
+    creatorId: character.creator_id,
+    creatorName: creator?.display_name || "Fable",
+    creatorUsername: creator?.username ?? null,
+    categories,
+    greetings: (greetingsResult.data ?? []).map((greeting) => greeting.content),
+    createdAt: character.created_at,
+  };
+}
+
+export async function getEditableCharacter(
+  userId: string,
+  characterId: string,
+): Promise<EditableCharacter | null> {
+  const profile = await getCharacterProfile(characterId);
+
+  if (!profile || profile.creatorId !== userId) {
+    return null;
+  }
+
+  const supabase = await createClient();
+  const [detailsResult, linksResult] = await Promise.all([
+    supabase
+      .from("character_private_details")
+      .select("definition, speaking_style")
+      .eq("character_id", characterId)
+      .maybeSingle(),
+    supabase
+      .from("character_categories")
+      .select("category_id")
+      .eq("character_id", characterId),
+  ]);
+
+  if (detailsResult.error) {
+    console.error("Could not load character details", detailsResult.error);
+  }
+
+  if (linksResult.error) {
+    console.error("Could not load character categories", linksResult.error);
+  }
+
+  return {
+    ...profile,
+    definition: detailsResult.data?.definition ?? "",
+    speakingStyle: detailsResult.data?.speaking_style ?? "",
+    categoryIds: (linksResult.data ?? []).map((link) => link.category_id),
+  };
+}
+
+export async function createCharacter(
+  userId: string,
+  input: CharacterInput,
+): Promise<string> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("characters")
+    .insert({
+      creator_id: userId,
+      name: input.name,
+      tagline: input.tagline,
+      description: input.description,
+      avatar_url: input.avatarUrl,
+      visibility: input.visibility,
+    })
+    .select("id")
+    .single();
+
+  if (error || !data) {
+    console.error("Could not create a character", error);
+
+    throw new CharacterError("Could not create the character.", 500);
+  }
+
+  try {
+    const details = await supabase.from("character_private_details").insert({
+      character_id: data.id,
+      definition: input.definition,
+      speaking_style: input.speakingStyle,
+    });
+
+    if (details.error) {
+      throw details.error;
+    }
+
+    const greetings = await supabase.from("character_greetings").insert(
+      input.greetings.map((content, index) => ({
+        character_id: data.id,
+        content,
+        sort_order: index,
+      })),
+    );
+
+    if (greetings.error) {
+      throw greetings.error;
+    }
+
+    if (input.categoryIds.length > 0) {
+      const categories = await supabase.from("character_categories").insert(
+        input.categoryIds.map((categoryId) => ({
+          character_id: data.id,
+          category_id: categoryId,
+        })),
+      );
+
+      if (categories.error) {
+        throw categories.error;
+      }
+    }
+  } catch (error) {
+    console.error("Could not finish creating the character", error);
+    await supabase
+      .from("characters")
+      .delete()
+      .eq("id", data.id)
+      .eq("creator_id", userId);
+
+    throw new CharacterError("Could not create the character.", 500);
+  }
+
+  return data.id;
+}
+
+export async function updateCharacter(
+  userId: string,
+  characterId: string,
+  input: CharacterInput,
+): Promise<void> {
+  const supabase = await createClient();
+  const { data: existing, error: readError } = await supabase
+    .from("characters")
+    .select("id, creator_id")
+    .eq("id", characterId)
+    .maybeSingle();
+
+  if (readError) {
+    console.error("Could not load a character for editing", readError);
+
+    throw new CharacterError("Could not save the character.", 500);
+  }
+
+  if (!existing || existing.creator_id !== userId) {
+    throw new CharacterError("Character not found.", 404);
+  }
+
+  const { error: updateError } = await supabase
+    .from("characters")
+    .update({
+      name: input.name,
+      tagline: input.tagline,
+      description: input.description,
+      avatar_url: input.avatarUrl,
+      visibility: input.visibility,
+    })
+    .eq("id", characterId)
+    .eq("creator_id", userId);
+
+  if (updateError) {
+    console.error("Could not update a character", updateError);
+
+    throw new CharacterError("Could not save the character.", 500);
+  }
+
+  const details = await supabase.from("character_private_details").upsert(
+    {
+      character_id: characterId,
+      definition: input.definition,
+      speaking_style: input.speakingStyle,
+    },
+    { onConflict: "character_id" },
+  );
+
+  if (details.error) {
+    console.error("Could not update character details", details.error);
+
+    throw new CharacterError("Could not save the character.", 500);
+  }
+
+  const { error: deleteGreetingsError } = await supabase
+    .from("character_greetings")
+    .delete()
+    .eq("character_id", characterId);
+
+  if (deleteGreetingsError) {
+    console.error("Could not replace character greetings", deleteGreetingsError);
+
+    throw new CharacterError("Could not save the character.", 500);
+  }
+
+  const greetings = await supabase.from("character_greetings").insert(
+    input.greetings.map((content, index) => ({
+      character_id: characterId,
+      content,
+      sort_order: index,
+    })),
+  );
+
+  if (greetings.error) {
+    console.error("Could not save character greetings", greetings.error);
+
+    throw new CharacterError("Could not save the character.", 500);
+  }
+
+  const { error: deleteCategoriesError } = await supabase
+    .from("character_categories")
+    .delete()
+    .eq("character_id", characterId);
+
+  if (deleteCategoriesError) {
+    console.error(
+      "Could not replace character categories",
+      deleteCategoriesError,
+    );
+
+    throw new CharacterError("Could not save the character.", 500);
+  }
+
+  if (input.categoryIds.length > 0) {
+    const categories = await supabase.from("character_categories").insert(
+      input.categoryIds.map((categoryId) => ({
+        character_id: characterId,
+        category_id: categoryId,
+      })),
+    );
+
+    if (categories.error) {
+      console.error("Could not save character categories", categories.error);
+
+      throw new CharacterError("Could not save the character.", 500);
+    }
+  }
+}

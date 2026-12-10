@@ -9,6 +9,16 @@ export const DISPLAY_NAME_MAX_LENGTH = 40;
 export const MAX_INTERESTS = 5;
 export const ONBOARDING_STEPS = 3;
 
+export const CHARACTER_NAME_MAX_LENGTH = 60;
+export const CHARACTER_TAGLINE_MAX_LENGTH = 120;
+export const CHARACTER_DESCRIPTION_MAX_LENGTH = 1000;
+export const CHARACTER_DEFINITION_MAX_LENGTH = 4000;
+export const CHARACTER_SPEAKING_STYLE_MAX_LENGTH = 2000;
+export const CHARACTER_GREETING_MAX_LENGTH = 1000;
+export const CHARACTER_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const CHARACTER_IMAGE_PROMPT_MAX_LENGTH = 600;
+export const CHARACTER_IMAGE_VARIATIONS = 4;
+
 export interface Interest {
   id: string;
   label: string;

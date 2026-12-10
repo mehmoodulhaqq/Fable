@@ -21,6 +21,7 @@ export interface CharacterCardProps {
   avatarUrl?: string | null;
   chatCount: number;
   creatorName: string;
+  layout?: "grid" | "row";
 }
 
 function gradientFor(id: string): string {
@@ -40,7 +41,60 @@ export function CharacterCard({
   avatarUrl,
   chatCount,
   creatorName,
+  layout = "grid",
 }: CharacterCardProps) {
+  if (layout === "row") {
+    return (
+      <Link
+        href={`/characters/${id}`}
+        className="group flex items-center gap-3 rounded-2xl border border-line bg-surface p-3 transition-colors hover:border-primary/50 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      >
+        <span
+          className={cn(
+            "relative size-16 shrink-0 overflow-hidden rounded-xl bg-linear-to-br",
+            gradientFor(id),
+          )}
+        >
+          {avatarUrl ? (
+            <Image
+              src={avatarUrl}
+              alt=""
+              fill
+              sizes="64px"
+              unoptimized
+              className="object-cover"
+            />
+          ) : (
+            <span
+              aria-hidden="true"
+              className="absolute inset-0 flex items-center justify-center text-xl font-semibold text-accent/90"
+            >
+              {getInitials(name)}
+            </span>
+          )}
+        </span>
+
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="flex items-center justify-between gap-2">
+            <span className="truncate text-sm font-semibold text-foreground">
+              {name}
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-1 text-[0.7rem] font-medium text-accent">
+              <ChatIcon className="size-3.5" />
+              {chatCount > 0 ? chatCountFormatter.format(chatCount) : "New"}
+            </span>
+          </span>
+          <span className="line-clamp-2 text-xs leading-relaxed text-muted">
+            {tagline}
+          </span>
+          <span className="truncate text-[0.7rem] font-medium text-muted/80">
+            by {creatorName}
+          </span>
+        </span>
+      </Link>
+    );
+  }
+
   return (
     <Link
       href={`/characters/${id}`}
