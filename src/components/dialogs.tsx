@@ -109,13 +109,23 @@ export function ConfirmDialog({
   onConfirm,
 }: ConfirmDialogProps) {
   const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function handleOpenChange(nextOpen: boolean) {
+    if (nextOpen) setError(null);
+    onOpenChange(nextOpen);
+  }
 
   async function handleConfirm() {
+    if (pending) return;
     setPending(true);
+    setError(null);
 
     try {
       await onConfirm();
       onOpenChange(false);
+    } catch {
+      setError("Could not complete this action. Try again.");
     } finally {
       setPending(false);
     }
@@ -124,11 +134,14 @@ export function ConfirmDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleOpenChange}
       title={title}
       description={description}
       footer={
         <>
+          {error ? (
+            <p role="alert" className="mr-auto text-sm text-danger">{error}</p>
+          ) : null}
           <Button
             variant="ghost"
             onClick={() => onOpenChange(false)}

@@ -119,6 +119,22 @@ export async function ensureConversationForCharacter(
 ): Promise<Conversation> {
   const supabase = await createClient();
 
+  const { data: existing, error: findError } = await supabase
+    .from("conversations")
+    .select("id")
+    .eq("creator_id", userId)
+    .eq("character_id", characterId)
+    .order("started_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
+  if (findError) throw findError;
+  if (existing) {
+    const conversation = await loadConversation(userId, existing.id);
+    if (!conversation) throw new Error("Could not load the conversation.");
+    return conversation;
+  }
+
   const { data: created, error } = await supabase
     .from("conversations")
     .insert({
@@ -172,4 +188,39 @@ export async function addAssistantMessage(
   if (error) {
     throw error;
   }
+}
+
+/** Remove message ids (and, at call sites, every invalidated later message). */
+export async function truncateConversationAfter(
+  userId: string,
+  conversationId: string,
+  messageIds: string[],
+): Promise<void> {
+  if (messageIds.length === 0) return;
+
+  const conversation = await getConversation(userId, conversationId);
+  if (!conversation) throw new Error("Could not load the conversation.");
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("conversation_messages")
+    .delete()
+    .eq("conversation_id", conversationId)
+    .in("id", messageIds);
+
+  if (error) throw error;
+}
+
+export async function deleteConversation(
+  userId: string,
+  conversationId: string,
+): Promise<void> {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("conversations")
+    .delete()
+    .eq("id", conversationId)
+    .eq("creator_id", userId);
+
+  if (error) throw error;
 }

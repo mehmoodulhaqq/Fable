@@ -39,7 +39,7 @@ export function CharacterProfileView({
       <div className="overflow-hidden rounded-3xl border border-line bg-surface">
         <div
           className={cn(
-            "relative aspect-[4/3] overflow-hidden bg-linear-to-br",
+            "relative aspect-square overflow-hidden bg-linear-to-br",
             gradientFor(character.id),
           )}
         >
@@ -48,7 +48,7 @@ export function CharacterProfileView({
               src={character.avatarUrl}
               alt={character.name}
               fill
-              sizes="(min-width: 640px) 640px, 100vw"
+              sizes="(min-width: 640px) 384px, 100vw"
               unoptimized
               priority
               className="object-cover"
@@ -56,7 +56,7 @@ export function CharacterProfileView({
           ) : (
             <span
               aria-hidden="true"
-              className="absolute inset-0 flex items-center justify-center text-7xl font-semibold text-accent/90"
+              className="absolute inset-0 flex items-center justify-center text-5xl font-semibold text-accent/90"
             >
               {getInitials(character.name)}
             </span>
@@ -66,7 +66,7 @@ export function CharacterProfileView({
             className="absolute inset-x-0 bottom-0 h-24 bg-linear-to-t from-surface to-transparent"
           />
           {character.visibility === "private" ? (
-            <span className="absolute left-3 top-3 rounded-full bg-background/75 px-2.5 py-1 text-[0.65rem] font-semibold text-foreground backdrop-blur">
+            <span className="absolute left-3 top-3 rounded-full bg-background/75 px-2.5 py-1 text-sm font-semibold text-foreground backdrop-blur">
               Private
             </span>
           ) : null}
@@ -112,7 +112,7 @@ export function CharacterProfileView({
                 <Link
                   key={category.id}
                   href={`/home?category=${encodeURIComponent(category.id)}`}
-                  className="rounded-full border border-line bg-background/40 px-2.5 py-1 text-[0.7rem] font-medium text-muted transition-colors hover:text-foreground"
+                  className="inline-flex min-h-9 items-center rounded-full border border-line bg-background/40 px-3 text-sm font-medium text-muted transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
                   {category.name}
                 </Link>

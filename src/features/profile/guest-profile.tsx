@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 
+import { Avatar } from "@/components/avatar";
 import { Button, TextField } from "@/components/form-controls";
 import { GoogleSignInButton } from "@/features/auth/sign-in-button";
 import { readGuestProfile, writeGuestProfile } from "@/features/auth/auth-onboarding";
@@ -40,13 +41,8 @@ export function GuestProfileView() {
     <section className="mx-auto w-full max-w-2xl p-4 sm:p-6 lg:p-8">
       <div className="grid gap-6 rounded-lg border border-border bg-surface p-5 sm:p-6">
         <div className="flex flex-wrap items-center gap-4">
-          <span className="flex size-16 items-center justify-center rounded-full bg-linear-to-br from-primary to-accent text-2xl font-semibold text-primary-contrast">
-            {displayName.charAt(0).toUpperCase()}
-          </span>
-          <div className="grid gap-0.5">
-            <h1 className="text-2xl font-semibold tracking-tight">{displayName}</h1>
-            <p className="text-sm text-muted">Guest on this device</p>
-          </div>
+          <Avatar alt={displayName} size="xl" />
+          <div className="grid min-w-0 gap-0.5"><h1 className="truncate text-balance text-2xl font-semibold tracking-tight">{displayName}</h1><p className="text-sm text-muted">Guest on this device</p></div>
         </div>
 
         <div className="grid gap-2">

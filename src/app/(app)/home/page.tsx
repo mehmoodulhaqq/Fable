@@ -41,7 +41,7 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
     ? `Characters who live in ${activeCategory.name.toLowerCase()} stories.`
     : sort === "trending"
       ? "The characters everyone is talking to."
-      : "New and noteworthy characters to meet."
+      : "New and noteworthy characters to meet.";
 
   return (
     <section className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
@@ -51,20 +51,18 @@ export default async function HomePage({ searchParams }: PageProps<"/home">) {
         sort={sort}
       />
 
-      <div className="mt-8 space-y-6">
-        <h1
-          className="text-3xl font-semibold tracking-tight"
-        >
-          {title}
-        </h1>
-        <p
-          className="text-base text-muted/70 leading-relaxed max-w-2xl"
-        >
-          {description}
-        </p>
+      <div className="mt-6 space-y-5">
+        <div className="max-w-2xl">
+          <h1 className="text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
+            {title}
+          </h1>
+          <p className="mt-2 text-pretty text-base leading-relaxed text-muted">
+            {description}
+          </p>
+        </div>
 
         {characters.length > 0 ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
             {characters.map((character) => (
               <CharacterCard
                 key={character.id}

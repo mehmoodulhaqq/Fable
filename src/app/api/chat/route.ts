@@ -4,8 +4,10 @@ import { getCharacterProfile, getEditableCharacter } from "@/server/services/cha
 import {
   addAssistantMessage,
   addUserMessage,
+  deleteConversation,
   ensureConversationForCharacter,
   getConversation,
+  truncateConversationAfter,
   type Conversation,
 } from "@/server/services/conversation-service";
 import { streamGeminiText } from "@/server/ai/streaming";
@@ -14,6 +16,7 @@ import { buildPrompt } from "@/server/ai/prompt-builder";
 import {
   AuthorizationError,
   getCurrentUser,
+  requireUser,
 } from "@/server/security/authorization";
 import { cookies } from "next/headers";
 
@@ -41,11 +44,7 @@ function errorResponse(error: unknown) {
       ? (error as { status?: unknown }).status
       : null;
 
-  if (
-    typeof status === "number" &&
-    status >= 400 &&
-    status <= 599
-  ) {
+  if (typeof status === "number" && status >= 400 && status <= 599) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Could not process the chat." },
       { status },
@@ -61,9 +60,7 @@ function errorResponse(error: unknown) {
 }
 
 function parseHistory(value: unknown): IncomingMessage[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
+  if (!Array.isArray(value)) return [];
 
   const now = new Date().toISOString();
   return value
@@ -93,6 +90,10 @@ function toConversation(message: IncomingMessage[]): Conversation {
   };
 }
 
+function toTurns(messages: { role: "user" | "assistant"; content: string }[]): ConversationTurn[] {
+  return messages.map((message) => ({ role: message.role, content: message.content }));
+}
+
 export async function POST(request: Request) {
   if (!isSupabaseConfigured()) {
     return NextResponse.json(
@@ -103,7 +104,6 @@ export async function POST(request: Request) {
 
   try {
     const body: unknown = await request.json().catch(() => null);
-
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Invalid request." }, { status: 400 });
     }
@@ -114,24 +114,18 @@ export async function POST(request: Request) {
       sessionId,
       conversationId,
       history,
+      retryMessageId,
     } = body as Record<string, unknown>;
 
     if (typeof characterId !== "string" || !characterId.trim()) {
-      return NextResponse.json(
-        { error: "A character is required." },
-        { status: 400 },
-      );
+      return NextResponse.json({ error: "A character is required." }, { status: 400 });
     }
 
     if (typeof message !== "string" || !message.trim()) {
-      return NextResponse.json(
-        { error: "A message is required." },
-        { status: 400 },
-      );
+      return NextResponse.json({ error: "A message is required." }, { status: 400 });
     }
 
-    const trimmedMessage = message.trim();
-
+    let trimmedMessage = message.trim();
     if (trimmedMessage.length > MAX_MESSAGE_LENGTH) {
       return NextResponse.json(
         { error: `Messages must be ${MAX_MESSAGE_LENGTH} characters or fewer.` },
@@ -153,25 +147,15 @@ export async function POST(request: Request) {
           { status: 401 },
         );
       }
-      if (
-        typeof sessionId !== "string" ||
-        sessionId !== guestCookie
-      ) {
-        return NextResponse.json(
-          { error: "Invalid guest session." },
-          { status: 403 },
-        );
+      if (typeof sessionId !== "string" || sessionId !== guestCookie) {
+        return NextResponse.json({ error: "Invalid guest session." }, { status: 403 });
       }
       isGuest = true;
     }
 
     const character = await getCharacterProfile(characterId);
-
     if (!character) {
-      return NextResponse.json(
-        { error: "Character not found." },
-        { status: 404 },
-      );
+      return NextResponse.json({ error: "Character not found." }, { status: 404 });
     }
 
     if (isGuest && character.visibility !== "public") {
@@ -181,12 +165,60 @@ export async function POST(request: Request) {
       );
     }
 
-    const previousTurns = isGuest ? parseHistory(history) : [];
-    const turns: ConversationTurn[] = previousTurns.map((turn) => ({
-      role: turn.role,
-      content: turn.content,
-    }));
-    const context = buildContext({ turns });
+    let previousTurns: ConversationTurn[];
+    let registeredConversation: Conversation | null = null;
+    let retryMessageIds: string[] = [];
+    let conversationToReplace: Conversation | null = null;
+
+    if (isGuest) {
+      previousTurns = toTurns(parseHistory(history));
+    } else {
+      const userId = user!.id;
+      const requestedConversationId =
+        typeof conversationId === "string" && conversationId.trim()
+          ? conversationId.trim()
+          : "";
+
+      registeredConversation = requestedConversationId
+        ? await getConversation(userId, requestedConversationId)
+        : null;
+
+      if (typeof retryMessageId === "string" && retryMessageId.trim()) {
+        const targetMessageId = retryMessageId.trim();
+        if (!registeredConversation || registeredConversation.characterId !== characterId) {
+          return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
+        }
+
+        const targetIndex = registeredConversation.messages.findIndex(
+          (item) => item.id === targetMessageId && item.role === "assistant",
+        );
+        if (targetIndex < 0) {
+          return NextResponse.json({ error: "Reply not found." }, { status: 404 });
+        }
+
+        let retryUserIndex = targetIndex - 1;
+        while (retryUserIndex >= 0 && registeredConversation.messages[retryUserIndex].role !== "user") {
+          retryUserIndex--;
+        }
+
+        if (retryUserIndex < 0) {
+          return NextResponse.json(
+            { error: "Could not find the message to retry." },
+            { status: 400 },
+          );
+        }
+
+        const originalUserMessage = registeredConversation.messages[retryUserIndex];
+        trimmedMessage = originalUserMessage.content.trim().slice(0, MAX_MESSAGE_LENGTH);
+        previousTurns = toTurns(registeredConversation.messages.slice(0, retryUserIndex));
+        retryMessageIds = registeredConversation.messages
+          .slice(retryUserIndex)
+          .map((item) => item.id);
+        conversationToReplace = registeredConversation;
+      } else {
+        previousTurns = registeredConversation?.messages ? toTurns(registeredConversation.messages) : [];
+      }
+    }
 
     let definition = "";
     let speakingStyle = "";
@@ -203,9 +235,7 @@ export async function POST(request: Request) {
         .join("\n");
     } else {
       try {
-        const editable = user
-          ? await getEditableCharacter(user.id, characterId)
-          : null;
+        const editable = user ? await getEditableCharacter(user.id, characterId) : null;
         if (editable) {
           definition = editable.definition;
           speakingStyle = editable.speakingStyle;
@@ -215,6 +245,7 @@ export async function POST(request: Request) {
       }
     }
 
+    const context = buildContext({ turns: previousTurns });
     const prompt = buildPrompt({ definition, speakingStyle, message: trimmedMessage, context });
 
     const chunks: string[] = [];
@@ -223,10 +254,7 @@ export async function POST(request: Request) {
     }
 
     const reply = chunks.join("").trim();
-
-    if (!reply) {
-      throw new Error("The AI service returned an empty response.");
-    }
+    if (!reply) throw new Error("The AI service returned an empty response.");
 
     const now = new Date().toISOString();
     const userMessage: IncomingMessage = {
@@ -243,9 +271,8 @@ export async function POST(request: Request) {
     };
 
     if (isGuest) {
-      // Guest conversations are persisted client-side; the server performs no
-      // DB writes for guests, keeping their data isolated in their own session.
-      const messages = [...previousTurns, userMessage, assistantMessage];
+      const previousMessages = parseHistory(history);
+      const messages = [...previousMessages, userMessage, assistantMessage];
       const conversation = toConversation(messages);
       conversation.id =
         typeof conversationId === "string" && conversationId.length <= 100
@@ -255,28 +282,43 @@ export async function POST(request: Request) {
       return NextResponse.json({ conversation });
     }
 
-    // Authenticated flow: continue an existing owned conversation when a
-    // conversationId is supplied (retry / continue), otherwise start a new one.
     const userId = user!.id;
-    const existing =
-      typeof conversationId === "string" && conversationId.trim()
-        ? await getConversation(userId, conversationId)
-        : null;
-
     const conversation =
-      existing && existing.characterId === characterId
-        ? existing
-        : await ensureConversationForCharacter(userId, characterId);
+      conversationToReplace ??
+      (registeredConversation && registeredConversation.characterId === characterId
+        ? registeredConversation
+        : await ensureConversationForCharacter(userId, characterId));
+
+    if (retryMessageIds.length > 0) {
+      await truncateConversationAfter(userId, conversation.id, retryMessageIds);
+    }
 
     await addUserMessage(userId, conversation.id, trimmedMessage);
     await addAssistantMessage(conversation.id, reply);
 
     const finalConversation = await getConversation(userId, conversation.id);
-    if (!finalConversation) {
-      throw new Error("Could not load the conversation.");
-    }
+    if (!finalConversation) throw new Error("Could not load the conversation.");
 
     return NextResponse.json({ conversation: finalConversation });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+export async function DELETE(request: Request) {
+  if (!isSupabaseConfigured()) {
+    return NextResponse.json({ error: "Chat is not configured yet." }, { status: 503 });
+  }
+
+  try {
+    const user = await requireUser();
+    const conversationId = new URL(request.url).searchParams.get("conversationId")?.trim();
+    if (!conversationId) {
+      return NextResponse.json({ error: "A conversation is required." }, { status: 400 });
+    }
+
+    await deleteConversation(user.id, conversationId);
+    return NextResponse.json({ ok: true });
   } catch (error) {
     return errorResponse(error);
   }

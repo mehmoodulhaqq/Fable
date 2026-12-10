@@ -33,7 +33,7 @@ export default async function HistoryPage({
       <section className="mx-auto w-full max-w-3xl p-4 sm:p-6 lg:p-8">
         <header className="mb-6">
           <h1 className="text-2xl font-semibold tracking-tight">History</h1>
-          <p className="text-sm text-muted/70">
+          <p className="text-sm text-muted">
             Past conversations with this character, newest first.
           </p>
         </header>
@@ -48,7 +48,7 @@ export default async function HistoryPage({
     <section className="mx-auto w-full max-w-3xl p-4 sm:p-6 lg:p-8">
       <header className="mb-6">
         <h1 className="text-2xl font-semibold tracking-tight">History</h1>
-        <p className="text-sm text-muted/70">
+        <p className="text-sm text-muted">
           Past conversations with this character, newest first.
         </p>
       </header>

@@ -254,7 +254,7 @@ export function LandingScreen() {
 
   if (checking) {
     return (
-      <main className="flex min-h-dvh items-center justify-center px-6">
+      <main id="main-content" className="flex min-h-dvh items-center justify-center px-6">
         <span
           role="status"
           className="size-7 animate-spin rounded-full border-2 border-surface-raised border-t-primary"
@@ -266,7 +266,7 @@ export function LandingScreen() {
   }
 
   return (
-    <main className="relative flex min-h-dvh flex-col overflow-hidden">
+    <main id="main-content" className="relative flex min-h-dvh flex-col overflow-hidden">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
         <div className="absolute -top-32 left-1/2 size-96 -translate-x-1/2 rounded-full bg-primary/20 blur-3xl" />
         <div className="absolute -bottom-24 -right-16 size-80 rounded-full bg-accent/10 blur-3xl" />
@@ -316,7 +316,7 @@ export function LandingScreen() {
         </div>
 
         <div className="grid gap-3 text-center">
-          <p className="text-xs font-medium uppercase tracking-[0.22em] text-accent">
+          <p className="text-sm font-medium text-accent">
             Original AI characters
           </p>
           <h1 className="text-balance text-4xl font-semibold leading-[1.08] tracking-tight">
@@ -505,7 +505,7 @@ export function OnboardingFlow({ step, profile, userId }: OnboardingFlowProps) {
   );
 
   return (
-    <main className="relative flex min-h-dvh flex-col overflow-hidden">
+    <div className="relative flex min-h-dvh flex-col overflow-hidden">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
         <div className="absolute -top-28 left-1/2 size-80 -translate-x-1/2 rounded-full bg-primary/15 blur-3xl" />
       </div>
@@ -543,7 +543,7 @@ export function OnboardingFlow({ step, profile, userId }: OnboardingFlowProps) {
         {step === 1 ? (
           <>
             <div className="grid gap-2">
-              <p className="text-xs font-medium uppercase tracking-[0.22em] text-accent">
+              <p className="text-sm font-medium text-accent">
                 Welcome to Fable
               </p>
               <h1 className="text-3xl font-semibold leading-tight tracking-tight">
@@ -576,7 +576,7 @@ export function OnboardingFlow({ step, profile, userId }: OnboardingFlowProps) {
                   nameError ? "onboarding-name-error" : undefined
                 }
                 className={cn(
-                  "w-full min-h-12 rounded-xl border border-line bg-surface px-3.5 py-3 text-base text-foreground placeholder:text-muted/70 focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+                  "w-full min-h-12 rounded-xl border border-line bg-surface px-3.5 py-3 text-base text-foreground placeholder:text-muted focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
                   nameError && "border-danger",
                 )}
               />
@@ -601,7 +601,7 @@ export function OnboardingFlow({ step, profile, userId }: OnboardingFlowProps) {
         {step === 2 ? (
           <>
             <div className="grid gap-2">
-              <p className="text-xs font-medium uppercase tracking-[0.22em] text-accent">
+              <p className="text-sm font-medium text-accent">
                 Shape your world
               </p>
               <h1 className="text-3xl font-semibold leading-tight tracking-tight">
@@ -642,7 +642,7 @@ export function OnboardingFlow({ step, profile, userId }: OnboardingFlowProps) {
         {step === 3 ? (
           <>
             <div className="grid gap-2">
-              <p className="text-xs font-medium uppercase tracking-[0.22em] text-accent">
+              <p className="text-sm font-medium text-accent">
                 Ready
               </p>
               <h1 className="text-3xl font-semibold leading-tight tracking-tight">
@@ -738,7 +738,7 @@ export function OnboardingFlow({ step, profile, userId }: OnboardingFlowProps) {
           </Button>
         ) : null}
       </div>
-    </main>
+    </div>
   );
 }
 

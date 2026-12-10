@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Avatar } from "@/components/avatar";
 import { EmptyState } from "@/components/feedback-states";
 import { ROUTES } from "@/lib/constants";
 import { getCurrentUser } from "@/server/security/authorization";
@@ -11,12 +12,8 @@ export const metadata: Metadata = {
   title: "Profile",
 };
 
-export default async function UserProfilePage({
-  params,
-}: {
-  params: { userId: string };
-}) {
-  const { userId } = params;
+export default async function UserProfilePage({ params }: PageProps<"/profile/[userId]">) {
+  const { userId } = await params;
   const currentUser = await getCurrentUser().catch(() => null);
 
   const profile = await getPublicProfile(userId);
@@ -45,17 +42,11 @@ export default async function UserProfilePage({
   return (
     <section className="mx-auto w-full max-w-2xl p-4 sm:p-6 lg:p-8">
       <div className="grid gap-4 rounded-lg border border-border bg-surface p-5 sm:p-6">
-        <div className="flex flex-wrap items-center gap-4">
-          <span className="flex size-16 items-center justify-center rounded-full bg-linear-to-br from-primary to-accent text-2xl font-semibold text-primary-contrast">
-            {profile.profile.displayName.charAt(0).toUpperCase() || "?"}
-          </span>
-          <div className="grid gap-0.5">
-            <h1 className="text-2xl font-semibold tracking-tight">
-              {profile.profile.displayName}
-            </h1>
-            {profile.profile.username ? (
-              <span className="text-sm text-muted">@{profile.profile.username}</span>
-            ) : null}
+        <div className="flex min-w-0 items-center gap-4">
+          <Avatar src={profile.profile.avatarUrl} alt={profile.profile.displayName || "Profile"} size="xl" />
+          <div className="grid min-w-0 gap-0.5">
+            <h1 className="truncate text-balance text-2xl font-semibold tracking-tight">{profile.profile.displayName || "Unnamed profile"}</h1>
+            {profile.profile.username ? <span className="truncate text-sm text-muted">@{profile.profile.username}</span> : null}
           </div>
         </div>
 

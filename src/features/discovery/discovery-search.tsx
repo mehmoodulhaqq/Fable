@@ -186,7 +186,7 @@ export function SearchBar({
         placeholder="Search characters and creators"
         aria-label="Search characters and creators"
         maxLength={60}
-        className="flex-1 bg-transparent py-2 text-sm text-foreground placeholder:text-muted/80 focus:outline-none"
+        className="flex-1 bg-transparent py-2 text-sm text-foreground placeholder:text-muted focus:outline-none"
       />
       {type === "creators" ? (
         <input type="hidden" name="type" value="creators" />
@@ -356,6 +356,15 @@ export function SearchTypeTabs({
   );
 }
 
+const categoryLinkClasses =
+  "inline-flex min-h-11 shrink-0 snap-start items-center rounded-full border px-3.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary";
+
+const inactiveCategoryClasses =
+  "border-line bg-surface hover:border-primary/40 hover:bg-surface-raised hover:text-foreground";
+
+const activeCategoryClasses =
+  "border-primary bg-primary text-primary-contrast hover:border-primary hover:bg-primary hover:text-primary-contrast";
+
 export function SearchCategoryChips({
   categories,
   activeCategory,
@@ -374,12 +383,15 @@ export function SearchCategoryChips({
   return (
     <nav
       aria-label="Filter results by category"
-      className="grid grid-cols-2 gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-6 sm:px-6 [&::-webkit-scrollbar]:hidden"
+      className="flex snap-x snap-mandatory gap-2 overflow-x-auto scroll-px-4 px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       <Link
         href={resultsHref({ query, sort })}
         aria-current={!activeCategory ? "true" : undefined}
-        className="inline-flex min-h-10 shrink-0 items-center rounded-full border px-4 text-sm font-medium transition-colors"
+        className={cn(
+          categoryLinkClasses,
+          !activeCategory ? activeCategoryClasses : inactiveCategoryClasses,
+        )}
       >
         All
       </Link>
@@ -388,7 +400,10 @@ export function SearchCategoryChips({
           key={category.id}
           href={resultsHref({ query, category: category.id, sort })}
           aria-current={activeCategory === category.id ? "true" : undefined}
-          className="inline-flex min-h-10 shrink-0 items-center rounded-full border px-4 text-sm font-medium transition-colors"
+          className={cn(
+            categoryLinkClasses,
+            activeCategory === category.id ? activeCategoryClasses : inactiveCategoryClasses,
+          )}
         >
           {category.name}
         </Link>
@@ -429,19 +444,25 @@ export function DiscoverySearch({
 
         <nav
           aria-label="Browse categories"
-          className="mt-4 grid grid-cols-2 gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:-mx-6 sm:px-6 [&::-webkit-scrollbar]:hidden"
+          className="mt-3 flex snap-x snap-mandatory gap-2 overflow-x-auto scroll-px-4 px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           <Link
             href={ROUTES.home}
             aria-current={!activeCategory && sort === "latest" ? "true" : undefined}
-            className="inline-flex min-h-10 shrink-0 items-center rounded-full border px-4 text-sm font-medium transition-colors"
+            className={cn(
+              categoryLinkClasses,
+              !activeCategory && sort === "latest" ? activeCategoryClasses : inactiveCategoryClasses,
+            )}
           >
             All
           </Link>
           <Link
             href={`${ROUTES.home}?sort=trending`}
             aria-current={!activeCategory && sort === "trending" ? "true" : undefined}
-            className="inline-flex min-h-10 shrink-0 items-center rounded-full border px-4 text-sm font-medium transition-colors"
+            className={cn(
+              categoryLinkClasses,
+              !activeCategory && sort === "trending" ? activeCategoryClasses : inactiveCategoryClasses,
+            )}
           >
             Trending
           </Link>
@@ -450,7 +471,10 @@ export function DiscoverySearch({
               key={category.id}
               href={`${ROUTES.home}?category=${encodeURIComponent(category.id)}`}
               aria-current={activeCategory === category.id ? "true" : undefined}
-              className="inline-flex min-h-10 shrink-0 items-center rounded-full border px-4 text-sm font-medium transition-colors"
+              className={cn(
+                categoryLinkClasses,
+                activeCategory === category.id ? activeCategoryClasses : inactiveCategoryClasses,
+              )}
             >
               {category.name}
             </Link>

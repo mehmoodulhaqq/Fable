@@ -31,14 +31,14 @@ export function ImageGrid({ images, selectedUrl, onSelect }: ImageGridProps) {
           >
             <Image
               src={url}
-              alt={`Image option ${index + 1}`}
+              alt=""
               fill
               sizes="(min-width: 640px) 160px, 45vw"
               unoptimized
               className="object-cover"
             />
             {selected ? (
-              <span className="absolute inset-x-1.5 bottom-1.5 rounded-full bg-primary px-2 py-1 text-[0.65rem] font-semibold text-primary-contrast">
+              <span className="absolute inset-x-1.5 bottom-1.5 rounded-full bg-primary px-2 py-1 text-sm font-semibold text-primary-contrast">
                 Selected
               </span>
             ) : null}

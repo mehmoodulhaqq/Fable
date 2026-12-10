@@ -12,6 +12,7 @@ export interface Group {
 export interface GroupMember {
   userId: string;
   name: string;
+  avatarUrl: string | null;
 }
 
 async function loadGroup(
@@ -122,7 +123,7 @@ export async function listGroupMembers(
   for (const row of data ?? []) {
     const { data: character, error: characterError } = await supabase
       .from("characters")
-      .select("name")
+      .select("name, avatar_url")
       .eq("id", row.character_id)
       .maybeSingle();
 
@@ -133,6 +134,7 @@ export async function listGroupMembers(
     members.push({
       userId: row.character_id,
       name: character?.name || "A character",
+      avatarUrl: character?.avatar_url ?? null,
     });
   }
 
@@ -160,7 +162,7 @@ export async function addGroupMember(
 
   const { data: character, error: characterError } = await supabase
     .from("characters")
-    .select("name")
+    .select("name, avatar_url")
     .eq("id", data.character_id)
     .maybeSingle();
 
@@ -168,7 +170,7 @@ export async function addGroupMember(
     throw characterError;
   }
 
-  return { userId: data.character_id, name: character?.name || "A character" };
+  return { userId: data.character_id, name: character?.name || "A character", avatarUrl: character?.avatar_url ?? null };
 }
 
 export async function removeGroupMember(

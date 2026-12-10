@@ -135,7 +135,7 @@ export default async function SearchResultsPage({
             </div>
 
             {characters.length > 0 ? (
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
                 {characters.map((character) => (
                   <CharacterCard
                     key={character.id}
@@ -145,7 +145,6 @@ export default async function SearchResultsPage({
                     avatarUrl={character.avatarUrl}
                     chatCount={character.chatCount}
                     creatorName={character.creatorName}
-                    layout="row"
                   />
                 ))}
               </div>

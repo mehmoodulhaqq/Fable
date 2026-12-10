@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { Avatar } from "@/components/avatar";
 import { EmptyState } from "@/components/feedback-states";
 import { ChatWorkspace } from "@/features/conversations/chat-workspace";
 import {
@@ -16,7 +17,7 @@ import {
 } from "@/lib/guest-chat";
 
 /** Ensures a guest session, creates a new conversation, then opens it. */
-export function GuestChatStart({ characterId }: { characterId: string }) {
+export function GuestChatStart({ characterId, prompt = "" }: { characterId: string; prompt?: string }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
@@ -36,7 +37,8 @@ export function GuestChatStart({ characterId }: { characterId: string }) {
         await ensureGuestCookie(sessionId);
         const conversation = createGuestConversation(sessionId, characterId);
         if (!cancelled) {
-          router.replace(`/characters/${characterId}/chat/${conversation.id}`);
+          const query = prompt.trim() ? `?prompt=${encodeURIComponent(prompt.slice(0, 4000))}` : "";
+          router.replace(`/characters/${characterId}/chat/${conversation.id}${query}`);
         }
       } catch {
         if (!cancelled) {
@@ -47,7 +49,7 @@ export function GuestChatStart({ characterId }: { characterId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [characterId, router]);
+  }, [characterId, prompt, router]);
 
   if (error) {
     return (
@@ -75,10 +77,18 @@ export function GuestChatView({
   characterId,
   conversationId,
   characterName,
+  characterAvatarUrl,
+  characterTagline,
+  starters = [],
+  initialDraft = "",
 }: {
   characterId: string;
   conversationId: string;
   characterName?: string;
+  characterAvatarUrl?: string | null;
+  characterTagline?: string | null;
+  starters?: string[];
+  initialDraft?: string;
 }) {
   const [sessionId, setSessionId] = useState("");
   const [conversation, setConversation] = useState<GuestConversation | null>(null);
@@ -120,9 +130,14 @@ export function GuestChatView({
 
   return (
     <ChatWorkspace
+      key={conversation.id}
       conversation={conversation}
       characterId={characterId}
       characterName={characterName}
+      characterAvatarUrl={characterAvatarUrl}
+      characterTagline={characterTagline}
+      starters={starters}
+      initialDraft={initialDraft}
       mode="guest"
       sessionId={sessionId}
     />
@@ -140,8 +155,10 @@ function conversationSummary(conv: GuestConversation) {
 /** Chats list for guests, read from localStorage. */
 export function GuestChatsList({
   characterNames,
+  characterAvatarUrls = {},
 }: {
   characterNames: Record<string, string>;
+  characterAvatarUrls?: Record<string, string | null>;
 }) {
   const [conversations, setConversations] = useState<GuestConversation[] | null>(null);
 
@@ -184,10 +201,8 @@ export function GuestChatsList({
               href={`/characters/${conversation.characterId}/chat/${conversation.id}`}
               className="grid gap-1 rounded-lg border border-border bg-surface p-4 transition-colors hover:border-primary/50 hover:bg-surface-raised"
             >
-              <span className="text-sm font-semibold text-foreground">
-                {characterNames[conversation.characterId] ?? "A character"}
-              </span>
-              <span className="text-xs text-muted">
+              <span className="flex min-w-0 items-center gap-3"><Avatar src={characterAvatarUrls[conversation.characterId]} alt="" size="sm" /><span className="truncate text-sm font-semibold text-foreground">{characterNames[conversation.characterId] ?? "A character"}</span></span>
+              <span className="line-clamp-1 pl-11 text-xs text-muted">
                 {summary.count} message{summary.count === 1 ? "" : "s"}
                 {summary.preview ? ` · Last: ${summary.preview}` : ""}
               </span>

@@ -14,8 +14,11 @@ export const metadata: Metadata = {
 
 export default async function StartChatPage({
   params,
+  searchParams,
 }: PageProps<"/characters/[characterId]/chat">) {
   const { characterId } = await params;
+  const query = await searchParams;
+  const prompt = typeof query.prompt === "string" ? query.prompt.slice(0, 4000) : "";
 
   const character = await getCharacterProfile(characterId);
   if (!character) {
@@ -26,12 +29,13 @@ export default async function StartChatPage({
 
   if (user) {
     const conversation = await ensureConversationForCharacter(user.id, characterId);
-    redirect(`/characters/${characterId}/chat/${conversation.id}`);
+    const queryString = prompt.trim() ? `?prompt=${encodeURIComponent(prompt)}` : "";
+    redirect(`/characters/${characterId}/chat/${conversation.id}${queryString}`);
   }
 
   if (character.visibility !== "public") {
     notFound();
   }
 
-  return <GuestChatStart characterId={characterId} />;
+  return <GuestChatStart characterId={characterId} prompt={prompt} />;
 }

@@ -28,7 +28,7 @@ export default async function GalleryPage() {
     <section className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
       <header className="mb-6">
         <h1 className="text-2xl font-semibold tracking-tight">Gallery</h1>
-        <p className="text-sm text-muted/70">
+        <p className="text-sm text-muted">
           Images you have saved from Imagine.
         </p>
       </header>
