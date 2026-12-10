@@ -39,3 +39,13 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# OpenCode configuration and instructions
+opencode.json
+AGENTS.md
+
+# OpenCode project-specific skills
+.opencode/
+
+# Internal project documentation
+docs/

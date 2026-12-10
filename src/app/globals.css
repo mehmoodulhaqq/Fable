@@ -1,26 +1,185 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: dark;
+}
+
+:root,
+[data-theme="midnight-ocean"] {
+  --background: #0c1724;
+  --surface: #15364a;
+  --surface-raised: #1b4359;
+  --line: #2a4f63;
+  --foreground: #edf7fa;
+  --muted: #a4bfc9;
+  --primary: #36bfc2;
+  --primary-contrast: #052122;
+  --accent: #b6e5eb;
+  --danger: #f17d8e;
+  --danger-contrast: #2b0710;
+}
+
+[data-theme="crimson-story"] {
+  --background: #191216;
+  --surface: #512333;
+  --surface-raised: #65303f;
+  --line: #753c4a;
+  --foreground: #f9eff1;
+  --muted: #c7a9b1;
+  --primary: #b64d67;
+  --primary-contrast: #fff6f8;
+  --accent: #d9ad91;
+  --danger: #f17d8e;
+  --danger-contrast: #2b0710;
+}
+
+[data-theme="golden-hour"] {
+  --background: #171613;
+  --surface: #49351f;
+  --surface-raised: #5a4127;
+  --line: #6b4e30;
+  --foreground: #faf3e8;
+  --muted: #c9b598;
+  --primary: #d69a42;
+  --primary-contrast: #241604;
+  --accent: #f0c982;
+  --danger: #f08575;
+  --danger-contrast: #2c0b06;
+}
+
+[data-theme="mystic-plum"] {
+  --background: #191323;
+  --surface: #38254d;
+  --surface-raised: #463061;
+  --line: #563e70;
+  --foreground: #f5effc;
+  --muted: #bba9d2;
+  --primary: #9470c9;
+  --primary-contrast: #191323;
+  --accent: #d1b9f2;
+  --danger: #ef7fa8;
+  --danger-contrast: #2b0716;
+}
+
+[data-theme="enchanted-forest"] {
+  --background: #101b18;
+  --surface: #174c3c;
+  --surface-raised: #1d5c49;
+  --line: #2a6b57;
+  --foreground: #eef8f3;
+  --muted: #a6c3b7;
+  --primary: #36a879;
+  --primary-contrast: #052018;
+  --accent: #d6b978;
+  --danger: #ee8574;
+  --danger-contrast: #2c0b06;
 }
 
 @theme inline {
   --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-line: var(--line);
   --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-primary-contrast: var(--primary-contrast);
+  --color-accent: var(--accent);
+  --color-danger: var(--danger);
+  --color-danger-contrast: var(--danger-contrast);
   --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    background-color: var(--background);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  }
+
+  ::selection {
+    background-color: var(--primary);
+    color: var(--primary-contrast);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  dialog {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+  }
+
+  dialog::backdrop {
+    background-color: rgb(3 8 12 / 0.72);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@media (prefers-reduced-motion: no-preference) {
+  body {
+    transition:
+      background-color 250ms ease,
+      color 250ms ease;
+  }
+}
+
+@keyframes fable-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fable-scale-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fable-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@layer utilities {
+  .animate-fade-in {
+    animation: fable-fade-in 200ms ease-out both;
+  }
+
+  .animate-scale-in {
+    animation: fable-scale-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+
+  .animate-sheet-up {
+    animation: fable-sheet-up 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-scale-in,
+  .animate-sheet-up {
+    animation: none;
+  }
 }
