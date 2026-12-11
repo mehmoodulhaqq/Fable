@@ -91,10 +91,13 @@ function useImageStudio(initialAppearance = "", initialAvatar: string | null) {
   );
   const [generating, setGenerating] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadSuccess, setUploadSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function generate(): Promise<boolean> {
     const prompt = appearance.trim();
+
+    setUploadSuccess(false);
 
     if (prompt.length < 10) {
       setError("Describe the appearance in a little more detail.");
@@ -136,6 +139,8 @@ function useImageStudio(initialAppearance = "", initialAvatar: string | null) {
   }
 
   async function uploadFile(file: File): Promise<boolean> {
+    setUploadSuccess(false);
+
     if (file.size > 5 * 1024 * 1024) {
       setError("Images must be 5 MB or smaller.");
       return false;
@@ -171,6 +176,7 @@ function useImageStudio(initialAppearance = "", initialAvatar: string | null) {
 
       setImages([url]);
       setSelectedImage(url);
+      setUploadSuccess(true);
       return true;
     } catch {
       setError("Could not upload the image. Check your connection and try again.");
@@ -188,6 +194,7 @@ function useImageStudio(initialAppearance = "", initialAvatar: string | null) {
     setSelectedImage,
     generating,
     uploading,
+    uploadSuccess,
     error,
     generate,
     uploadFile,
@@ -259,8 +266,14 @@ function ImageActions({
             busy && "pointer-events-none opacity-50",
           )}
         >
-          <span aria-hidden="true">↑</span>
-          {studio.uploading ? "Uploading…" : "Upload an image"}
+          <span aria-hidden="true">
+            {studio.uploadSuccess ? "✓" : "↑"}
+          </span>
+          {studio.uploading
+            ? "Uploading…"
+            : studio.uploadSuccess
+              ? "Image uploaded"
+              : "Upload an image"}
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp"
@@ -271,8 +284,20 @@ function ImageActions({
         </label>
       </div>
 
+      {studio.uploadSuccess ? (
+        <p
+          role="status"
+          className="text-xs font-medium text-emerald-300"
+        >
+          ✓ Your image has been uploaded successfully.
+        </p>
+      ) : null}
+
       {studio.error ? (
-        <p role="alert" className="rounded-xl border border-red-400/20 bg-red-400/[0.07] px-3 py-2 text-xs text-red-300">
+        <p
+          role="alert"
+          className="rounded-xl border border-red-400/20 bg-red-400/[0.07] px-3 py-2 text-xs text-red-300"
+        >
           {studio.error}
         </p>
       ) : null}
