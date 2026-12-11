@@ -569,6 +569,7 @@ export function DiscoverySearch({
         >
           <Link
             href={ROUTES.home}
+            scroll={false}
             aria-current={
               !activeCategory && sort === "latest" ? "true" : undefined
             }
@@ -584,6 +585,7 @@ export function DiscoverySearch({
 
           <Link
             href={`${ROUTES.home}?sort=trending`}
+            scroll={false}
             aria-current={
               !activeCategory && sort === "trending" ? "true" : undefined
             }
@@ -601,6 +603,7 @@ export function DiscoverySearch({
             <Link
               key={category.id}
               href={`${ROUTES.home}?category=${encodeURIComponent(category.id)}`}
+              scroll={false}
               aria-current={
                 activeCategory === category.id ? "true" : undefined
               }

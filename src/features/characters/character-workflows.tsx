@@ -1047,6 +1047,7 @@ export function CharacterEditor({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const imageBusy = studio.generating || studio.uploading;
 
@@ -1112,12 +1113,12 @@ export function CharacterEditor({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (imageBusy || saving || deleting) {
-      setFormError("Wait for the current operation to finish before saving your character.");
+    if (imageBusy || saving || deleting || saved) {
       return;
     }
 
     setSaving(true);
+    setSaved(false);
     setFormError(null);
     setErrors({});
 
@@ -1156,9 +1157,16 @@ export function CharacterEditor({
         return;
       }
 
+      setSaved(true);
+      setSaving(false);
+
+      // Keep the success confirmation visible before leaving the editor.
+      await new Promise((resolve) => window.setTimeout(resolve, 1200));
+
       router.push(`/characters/${character.id}`);
       router.refresh();
     } catch {
+      setSaved(false);
       setFormError("Could not save the character. Check your connection.");
     } finally {
       setSaving(false);
@@ -1185,7 +1193,10 @@ export function CharacterEditor({
             <TextField
               label="Character name"
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => {
+                setName(event.target.value);
+                setSaved(false);
+              }}
               maxLength={CHARACTER_NAME_MAX_LENGTH}
               error={errors.name}
               autoComplete="off"
@@ -1197,7 +1208,10 @@ export function CharacterEditor({
               label="Tagline"
               hint="A short line displayed on character cards."
               value={tagline}
-              onChange={(event) => setTagline(event.target.value)}
+              onChange={(event) => {
+                setTagline(event.target.value);
+                setSaved(false);
+              }}
               maxLength={CHARACTER_TAGLINE_MAX_LENGTH}
               error={errors.tagline}
               autoComplete="off"
@@ -1209,7 +1223,10 @@ export function CharacterEditor({
               label="Description"
               hint="Public background shown on the character's profile."
               value={description}
-              onChange={(event) => setDescription(event.target.value)}
+              onChange={(event) => {
+                setDescription(event.target.value);
+                setSaved(false);
+              }}
               maxLength={CHARACTER_DESCRIPTION_MAX_LENGTH}
               error={errors.description}
               rows={4}
@@ -1231,7 +1248,10 @@ export function CharacterEditor({
               <ImageGrid
                 images={studio.images}
                 selectedUrl={studio.selectedImage}
-                onSelect={studio.setSelectedImage}
+                onSelect={(url) => {
+                  studio.setSelectedImage(url);
+                  setSaved(false);
+                }}
               />
             </div>
           ) : (
@@ -1270,9 +1290,18 @@ export function CharacterEditor({
           <GreetingFields
             greetings={greetings}
             errors={errors}
-            onChange={updateGreeting}
-            onAdd={() => setGreetings((current) => [...current, ""])}
-            onRemove={removeGreeting}
+            onChange={(index, value) => {
+              updateGreeting(index, value);
+              setSaved(false);
+            }}
+            onAdd={() => {
+              setGreetings((current) => [...current, ""]);
+              setSaved(false);
+            }}
+            onRemove={(index) => {
+              removeGreeting(index);
+              setSaved(false);
+            }}
           />
         </div>
 
@@ -1286,7 +1315,10 @@ export function CharacterEditor({
           <div className="grid gap-6">
             <VisibilityPicker
               value={visibility}
-              onChange={setVisibility}
+              onChange={(value) => {
+                setVisibility(value);
+                setSaved(false);
+              }}
               error={errors.visibility}
             />
 
@@ -1295,7 +1327,10 @@ export function CharacterEditor({
             <CategoryPicker
               categories={categories}
               selectedIds={categoryIds}
-              onToggle={toggleCategory}
+              onToggle={(id) => {
+                toggleCategory(id);
+                setSaved(false);
+              }}
             />
           </div>
         </div>
@@ -1312,7 +1347,10 @@ export function CharacterEditor({
               label="Character definition"
               hint="Private AI instructions: identity, personality, background, motivations, boundaries, and behaviour."
               value={definition}
-              onChange={(event) => setDefinition(event.target.value)}
+              onChange={(event) => {
+                setDefinition(event.target.value);
+                setSaved(false);
+              }}
               maxLength={CHARACTER_DEFINITION_MAX_LENGTH}
               error={errors.definition}
               rows={7}
@@ -1324,7 +1362,10 @@ export function CharacterEditor({
               label="Speaking style"
               hint="How they communicate: tone, vocabulary, rhythm, humour, and catchphrases."
               value={speakingStyle}
-              onChange={(event) => setSpeakingStyle(event.target.value)}
+              onChange={(event) => {
+                setSpeakingStyle(event.target.value);
+                setSaved(false);
+              }}
               maxLength={CHARACTER_SPEAKING_STYLE_MAX_LENGTH}
               error={errors.speakingStyle}
               rows={5}
@@ -1355,6 +1396,16 @@ export function CharacterEditor({
           </Button>
         </div>
 
+        {saved ? (
+          <p
+            role="status"
+            aria-live="polite"
+            className="rounded-xl border border-emerald-400/25 bg-emerald-400/[0.08] px-4 py-3 text-sm font-medium text-emerald-300"
+          >
+            ✓ Changes saved successfully! Returning to your character…
+          </p>
+        ) : null}
+
         <FormError message={formError} />
 
         <div className="flex flex-col-reverse gap-3 border-t border-white/[0.08] pt-5 sm:flex-row sm:items-center sm:justify-between">
@@ -1362,7 +1413,7 @@ export function CharacterEditor({
             type="button"
             variant="secondary"
             onClick={() => router.push(`/characters/${character.id}`)}
-            disabled={saving || imageBusy || deleting}
+            disabled={saving || imageBusy || deleting || saved}
             className="rounded-xl border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]"
           >
             Cancel
@@ -1371,10 +1422,19 @@ export function CharacterEditor({
           <Button
             type="submit"
             loading={saving}
-            disabled={imageBusy || deleting}
-            className="rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-blue-950/30 hover:brightness-110"
+            disabled={imageBusy || deleting || saved}
+            className={cn(
+              "rounded-xl text-white shadow-lg transition-all",
+              saved
+                ? "bg-emerald-600 shadow-emerald-950/30"
+                : "bg-gradient-to-r from-cyan-500 to-blue-600 shadow-blue-950/30 hover:brightness-110",
+            )}
           >
-            Save changes <span aria-hidden="true">✓</span>
+            {saving
+              ? "Saving changes…"
+              : saved
+                ? "Saved ✓"
+                : "Save changes ✓"}
           </Button>
         </div>
       </form>
