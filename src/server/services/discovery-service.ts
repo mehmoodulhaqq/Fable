@@ -94,36 +94,43 @@ async function hydrateCharacters(
     ),
   ];
 
-  const creatorNames = new Map<string, string>();
-  const characterCategories = new Map<string, string[]>();
+  // These lookups are independent, so run them concurrently.
+  // Keep creator data on the public view for guest-safe access.
+  const creatorQuery =
+    creatorIds.length > 0
+      ? supabase
+          .from("profiles_public")
+          .select("id, display_name")
+          .in("id", creatorIds)
+      : null;
 
-  if (creatorIds.length > 0) {
-    // Use the public profile view because guests cannot read the
-    // private profiles table.
-    const { data: creators, error } = await supabase
-      .from("profiles_public")
-      .select("id, display_name")
-      .in("id", creatorIds);
-
-    if (error) {
-      throw error;
-    }
-
-    for (const creator of creators ?? []) {
-      creatorNames.set(creator.id, creator.display_name);
-    }
-  }
-
-  const { data: links, error: linksError } = await supabase
+  const linksQuery = supabase
     .from("character_categories")
     .select("character_id, category_id")
     .in("character_id", ids);
 
-  if (linksError) {
-    throw linksError;
+  const [creatorResult, linksResult] = await Promise.all([
+    creatorQuery ?? Promise.resolve({ data: [], error: null }),
+    linksQuery,
+  ]);
+
+  if (creatorResult.error) {
+    throw creatorResult.error;
   }
 
-  for (const link of links ?? []) {
+  if (linksResult.error) {
+    throw linksResult.error;
+  }
+
+  const creatorNames = new Map<string, string>();
+
+  for (const creator of creatorResult.data ?? []) {
+    creatorNames.set(creator.id, creator.display_name);
+  }
+
+  const characterCategories = new Map<string, string[]>();
+
+  for (const link of linksResult.data ?? []) {
     const existing = characterCategories.get(link.character_id) ?? [];
     existing.push(link.category_id);
     characterCategories.set(link.character_id, existing);
@@ -163,7 +170,6 @@ export async function getDiscoveryCategories(): Promise<DiscoveryCategory[]> {
     return data ?? [];
   } catch (error) {
     console.error("Could not load discovery categories", error);
-
     return [];
   }
 }
@@ -215,10 +221,9 @@ export async function getDiscoveryCharacters({
       throw error;
     }
 
-    return await hydrateCharacters(supabase, data ?? []);
+    return hydrateCharacters(supabase, data ?? []);
   } catch (error) {
     console.error("Could not load discovery characters", error);
-
     return [];
   }
 }
@@ -250,7 +255,6 @@ export async function getTrendingSearches(limit = 6): Promise<string[]> {
     return (data ?? []).map((row) => row.name);
   } catch (error) {
     console.error("Could not load trending searches", error);
-
     return [];
   }
 }
@@ -326,23 +330,23 @@ export async function searchCharacters(
     const rows = data ?? [];
 
     if (sort !== "relevance") {
-      return await hydrateCharacters(supabase, rows.slice(0, limit));
+      return hydrateCharacters(supabase, rows.slice(0, limit));
     }
 
     const normalized = query.toLowerCase();
     const ranked = [...rows].sort((a, b) => {
       const scoreDifference =
-        relevanceScore(b.name, normalized) - relevanceScore(a.name, normalized);
+        relevanceScore(b.name, normalized) -
+        relevanceScore(a.name, normalized);
 
       return scoreDifference !== 0
         ? scoreDifference
         : b.chat_count - a.chat_count;
     });
 
-    return await hydrateCharacters(supabase, ranked.slice(0, limit));
+    return hydrateCharacters(supabase, ranked.slice(0, limit));
   } catch (error) {
     console.error("Could not search characters", error);
-
     return [];
   }
 }
@@ -394,7 +398,6 @@ export async function searchCreators(
       }));
   } catch (error) {
     console.error("Could not search creators", error);
-
     return [];
   }
 }

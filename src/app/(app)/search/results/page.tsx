@@ -49,24 +49,38 @@ export default async function SearchResultsPage({
   const categoryParam =
     typeof params.category === "string" ? params.category : null;
 
-  const categories =
-    type === "characters" ? await getDiscoveryCategories() : [];
+  // Start independent requests together. When a category is selected,
+  // search it while the category list is loading.
+  const [categories, initialCharacters, creators] = await Promise.all([
+    type === "characters"
+      ? getDiscoveryCategories()
+      : Promise.resolve([]),
+
+    type === "characters"
+      ? searchCharacters(query, {
+          categoryId: categoryParam,
+          sort,
+        })
+      : Promise.resolve([]),
+
+    type === "creators"
+      ? searchCreators(query)
+      : Promise.resolve([]),
+  ]);
 
   const activeCategory =
     type === "characters" && categoryParam
       ? (categories.find((category) => category.id === categoryParam) ?? null)
       : null;
 
+  // Preserve the previous behavior: an unknown category is ignored,
+  // and the user sees the unfiltered character search.
   const characters =
-    type === "characters"
-      ? await searchCharacters(query, {
-          categoryId: activeCategory?.id ?? null,
-          sort,
-        })
-      : [];
-
-  const creators =
-    type === "creators" ? await searchCreators(query) : [];
+    type !== "characters"
+      ? []
+      : categoryParam && !activeCategory
+        ? await searchCharacters(query, { sort })
+        : initialCharacters;
 
   const resultCount =
     type === "characters" ? characters.length : creators.length;

@@ -29,16 +29,28 @@ export default async function HomePage({
   const sort: DiscoverySort =
     params.sort === "trending" ? "trending" : "latest";
 
-  const categories = await getDiscoveryCategories();
+  // Without a category filter, both requests are independent.
+  // Start them together instead of waiting for categories first.
+  const [categories, initialCharacters] = await Promise.all([
+    getDiscoveryCategories(),
+    categoryParam
+      ? Promise.resolve(null)
+      : getDiscoveryCharacters({ sort }),
+  ]);
 
   const activeCategory = categoryParam
     ? (categories.find((category) => category.id === categoryParam) ?? null)
     : null;
 
-  const characters = await getDiscoveryCharacters({
-    categoryId: activeCategory?.id ?? null,
-    sort,
-  });
+  // A valid category must be resolved before its character query.
+  // Invalid category IDs fall back to the unfiltered discovery feed.
+  const characters =
+    activeCategory
+      ? await getDiscoveryCharacters({
+          categoryId: activeCategory.id,
+          sort,
+        })
+      : (initialCharacters ?? (await getDiscoveryCharacters({ sort })));
 
   const title = activeCategory
     ? activeCategory.name
@@ -104,7 +116,9 @@ export default async function HomePage({
               href="/characters/new"
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-border bg-background/60 px-6 text-sm font-semibold text-foreground backdrop-blur transition-colors hover:border-primary/40 hover:bg-surface-raised sm:min-h-12 sm:px-7"
             >
-              <span aria-hidden="true" className="text-primary">＋</span>
+              <span aria-hidden="true" className="text-primary">
+                ＋
+              </span>
               Create a character
             </Link>
           </div>
