@@ -238,7 +238,7 @@ function ImageActions({
     }
   }
 
-  const busy = studio.generating || studio.uploading;
+  const busy = Boolean(disabled) || studio.generating || studio.uploading;
 
   return (
     <div className="grid gap-3">
@@ -247,7 +247,7 @@ function ImageActions({
           variant="primary"
           onClick={() => void studio.generate()}
           loading={studio.generating}
-          disabled={disabled || studio.uploading}
+          disabled={busy}
           className="min-h-11 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-950/30 hover:brightness-110"
         >
           Generate four variations
@@ -570,14 +570,19 @@ export function CreateCharacterWizard({
 
   const totalSteps = WIZARD_STEPS.length;
   const currentStep = WIZARD_STEPS[step - 1];
+  const imageBusy = studio.generating || studio.uploading;
 
   function goBack() {
+    if (imageBusy || submitting) return;
+
     setFormError(null);
     setErrors({});
     setStep((current) => Math.max(1, current - 1));
   }
 
   function goNext() {
+    if (imageBusy || submitting) return;
+
     setFormError(null);
 
     if (step === 1 && !name.trim()) {
@@ -599,6 +604,12 @@ export function CreateCharacterWizard({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (imageBusy || submitting) {
+      setFormError("Wait for the image operation to finish before creating your character.");
+      return;
+    }
+
     setSubmitting(true);
     setFormError(null);
     setErrors({});
@@ -933,7 +944,7 @@ export function CreateCharacterWizard({
               type="button"
               variant="secondary"
               onClick={goBack}
-              disabled={step === 1 || submitting}
+              disabled={step === 1 || submitting || imageBusy}
               className="rounded-xl border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]"
             >
               ← Back
@@ -943,7 +954,7 @@ export function CreateCharacterWizard({
               <Button
                 type="button"
                 onClick={goNext}
-                disabled={submitting}
+                disabled={submitting || imageBusy}
                 className="rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-blue-950/30 hover:brightness-110"
               >
                 Continue <span aria-hidden="true">→</span>
@@ -952,6 +963,7 @@ export function CreateCharacterWizard({
               <Button
                 type="submit"
                 loading={submitting}
+                disabled={imageBusy}
                 className="rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-blue-950/30 hover:brightness-110"
               >
                 Create character <span aria-hidden="true">✦</span>
@@ -986,6 +998,7 @@ export function CharacterEditor({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const imageBusy = studio.generating || studio.uploading;
 
   function toggleCategory(id: string) {
     setCategoryIds((current) =>
@@ -1011,6 +1024,12 @@ export function CharacterEditor({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    if (imageBusy || saving) {
+      setFormError("Wait for the image operation to finish before saving your character.");
+      return;
+    }
+
     setSaving(true);
     setFormError(null);
     setErrors({});
@@ -1235,7 +1254,7 @@ export function CharacterEditor({
             type="button"
             variant="secondary"
             onClick={() => router.push(`/characters/${character.id}`)}
-            disabled={saving}
+            disabled={saving || imageBusy}
             className="rounded-xl border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]"
           >
             Cancel
@@ -1244,6 +1263,7 @@ export function CharacterEditor({
           <Button
             type="submit"
             loading={saving}
+            disabled={imageBusy}
             className="rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-blue-950/30 hover:brightness-110"
           >
             Save changes <span aria-hidden="true">✓</span>

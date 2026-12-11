@@ -1,3 +1,4 @@
+
 export type Json =
   | string
   | number
@@ -59,7 +60,7 @@ export interface Database {
           created_at: string;
         };
         Insert: {
-          id: string;
+          id?: string;
           name: string;
           sort_order?: number;
           created_at?: string;
@@ -134,7 +135,7 @@ export interface Database {
           updated_at: string;
         };
         Insert: {
-          character_id: string;
+          character_id?: string;
           definition?: string;
           speaking_style?: string;
           updated_at?: string;
@@ -306,7 +307,18 @@ export interface Database {
         Relationships: [];
       };
     };
-    Views: Record<string, never>;
+    Views: {
+      profiles_public: {
+        Row: {
+          id: string;
+          display_name: string;
+          username: string | null;
+          avatar_url: string | null;
+          description: string | null;
+        };
+        Relationships: [];
+      };
+    };
     Functions: Record<string, never>;
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;

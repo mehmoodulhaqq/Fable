@@ -1,3 +1,4 @@
+
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 
 export interface DiscoveryCategory {
@@ -97,8 +98,10 @@ async function hydrateCharacters(
   const characterCategories = new Map<string, string[]>();
 
   if (creatorIds.length > 0) {
+    // Use the public profile view because guests cannot read the
+    // private profiles table.
     const { data: creators, error } = await supabase
-      .from("profiles")
+      .from("profiles_public")
       .select("id, display_name")
       .in("id", creatorIds);
 
@@ -357,8 +360,10 @@ export async function searchCreators(
   try {
     const supabase = await createClient();
     const pattern = `%${query}%`;
+
+    // Search the public profile view instead of the private profiles table.
     const { data, error } = await supabase
-      .from("profiles")
+      .from("profiles_public")
       .select("id, display_name, username, description, avatar_url")
       .or(`display_name.ilike.${pattern},username.ilike.${pattern}`)
       .limit(RELEVANCE_POOL);
