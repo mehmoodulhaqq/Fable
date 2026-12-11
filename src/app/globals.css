@@ -1,4 +1,3 @@
-
 @import "tailwindcss";
 
 :root {
@@ -167,6 +166,12 @@
 }
 
 @layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
   html {
     background-color: var(--background);
     color: var(--foreground);

@@ -4,9 +4,9 @@
 import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
-import { TopBar } from "@/components/top-bar";
 import { BottomNavigation } from "@/components/bottom-navigation";
-import { Sidebar } from "./sidebar";
+import { TopBar } from "@/components/top-bar";
+import { Sidebar } from "@/components/sidebar";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -33,9 +33,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-dvh flex-col overflow-x-hidden bg-background">
       <TopBar />
 
-      <div className="flex flex-1">
+      <div className="flex min-h-0 flex-1">
         <aside className="hidden w-[250px] shrink-0 border-r border-border/60 bg-background lg:block">
-          <div className="sticky top-0 h-[calc(100dvh-0px)] overflow-y-auto px-4 py-6">
+          <div className="sticky top-[calc(68px+env(safe-area-inset-top))] h-[calc(100dvh-68px-env(safe-area-inset-top))] overflow-y-auto px-4 py-6">
             <Sidebar />
           </div>
         </aside>

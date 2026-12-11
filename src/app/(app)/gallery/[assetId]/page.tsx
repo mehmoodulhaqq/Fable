@@ -46,15 +46,13 @@ export default async function GalleryItemPage({
       </div>
 
       <section className="overflow-hidden rounded-3xl border border-border/70 bg-surface/80 p-2 shadow-2xl shadow-black/10 backdrop-blur-xl sm:p-4">
-        <div className="overflow-hidden rounded-2xl bg-background">
+        <div className="relative h-[80vh] min-h-80 max-h-[900px] overflow-hidden rounded-2xl bg-background">
           <Image
             src={item.imageUrl}
             alt="Saved generated image"
-            width={640}
-            height={480}
+            fill
             sizes="(min-width: 1024px) 896px, (min-width: 640px) 90vw, 100vw"
-            unoptimized
-            className="h-auto max-h-[80vh] w-full object-contain"
+            className="object-contain"
           />
         </div>
       </section>

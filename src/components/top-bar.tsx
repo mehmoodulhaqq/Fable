@@ -18,12 +18,25 @@ const LINKS = [
 ];
 
 function isActive(pathname: string, href: string) {
-  return pathname === href || (href !== ROUTES.home && pathname.startsWith(`${href}/`));
+  return (
+    pathname === href ||
+    (href !== ROUTES.home && pathname.startsWith(`${href}/`))
+  );
 }
 
 export function TopBar() {
   const pathname = usePathname();
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [openPathname, setOpenPathname] = useState<string | null>(null);
+
+  const menuOpen = openPathname === pathname;
+
+  function toggleMenu() {
+    setOpenPathname(menuOpen ? null : pathname);
+  }
+
+  function closeMenu() {
+    setOpenPathname(null);
+  }
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/70 bg-background/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
@@ -67,7 +80,7 @@ export function TopBar() {
           aria-label={menuOpen ? "Close menu" : "Open menu"}
           aria-expanded={menuOpen}
           aria-controls="topbar-menu"
-          onClick={() => setMenuOpen((open) => !open)}
+          onClick={toggleMenu}
           className="inline-flex size-10 items-center justify-center rounded-full border border-border/70 bg-surface text-foreground transition-colors hover:bg-surface-raised md:hidden"
         >
           <svg
@@ -110,7 +123,7 @@ export function TopBar() {
                   key={link.href}
                   href={link.href}
                   aria-current={active ? "page" : undefined}
-                  onClick={() => setMenuOpen(false)}
+                  onClick={closeMenu}
                   className={cn(
                     "flex min-h-11 items-center justify-between rounded-xl px-4 text-sm font-medium transition-colors",
                     active
@@ -129,7 +142,7 @@ export function TopBar() {
 
           <Link
             href="/characters/new"
-            onClick={() => setMenuOpen(false)}
+            onClick={closeMenu}
             className="mt-3 flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-contrast"
           >
             <span aria-hidden="true">+</span>

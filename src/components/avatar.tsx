@@ -1,7 +1,9 @@
+
 "use client";
 
 import Image from "next/image";
 import { useState } from "react";
+
 import { DEFAULT_AVATAR_SRC } from "@/lib/constants";
 import { cn, getInitials } from "@/lib/utils";
 
@@ -22,6 +24,26 @@ export interface AvatarProps {
   className?: string;
 }
 
+function isSupabaseStorageImage(src: string): boolean {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+  if (!supabaseUrl) {
+    return false;
+  }
+
+  try {
+    const imageUrl = new URL(src);
+    const projectUrl = new URL(supabaseUrl);
+
+    return (
+      imageUrl.origin === projectUrl.origin &&
+      imageUrl.pathname.startsWith("/storage/v1/object/")
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function Avatar({
   src,
   alt,
@@ -29,6 +51,7 @@ export function Avatar({
   className,
 }: AvatarProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
   const { className: sizeClasses, pixels } = avatarSizes[size];
   const imageSrc = src ?? DEFAULT_AVATAR_SRC;
   const showImage = imageSrc !== failedSrc;
@@ -49,7 +72,10 @@ export function Avatar({
           alt={alt}
           fill
           sizes={`${pixels}px`}
-          unoptimized
+          unoptimized={
+            imageSrc !== DEFAULT_AVATAR_SRC &&
+            !isSupabaseStorageImage(imageSrc)
+          }
           onError={() => setFailedSrc(imageSrc)}
           className="object-cover"
         />

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { BottomSheet } from "@/components/bottom-sheets";
 import { CREATE_MENU_ITEMS, NAV_ITEMS } from "@/lib/constants";
@@ -80,6 +80,10 @@ function isActivePath(pathname: string, href: string): boolean {
 export function BottomNavigation() {
   const pathname = usePathname();
   const [createOpen, setCreateOpen] = useState(false);
+
+  useEffect(() => {
+    setCreateOpen(false);
+  }, [pathname]);
 
   return (
     <>
