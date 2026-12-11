@@ -10,6 +10,7 @@ import {
 } from "@/lib/constants";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import { normalizeText } from "@/lib/validation";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export type CharacterVisibility = "public" | "private";
 
@@ -316,6 +317,19 @@ export async function getCharacterProfile(
  * The returned details stay on the server and are not added to
  * the public CharacterProfile response.
  */
+
+/**
+ * Retrieves private roleplay details for an authorized chat.
+ *
+ * Public characters may be chatted with by anyone.
+ * Private characters may only be chatted with by their creator.
+ *
+ * Authorization is checked using the regular server client first.
+ * The admin client is used only after that check succeeds.
+ *
+ * The returned details stay on the server and are not added to
+ * the public CharacterProfile response.
+ */
 export async function getCharacterPromptDetails(
   characterId: string,
   userId: string | null,
@@ -330,23 +344,28 @@ export async function getCharacterPromptDetails(
     return null;
   }
 
-  const supabase = await createClient();
+  try {
+    const admin = createAdminClient();
 
-  const { data, error } = await supabase
-    .from("character_private_details")
-    .select("definition, speaking_style")
-    .eq("character_id", characterId)
-    .maybeSingle();
+    const { data, error } = await admin
+      .from("character_private_details")
+      .select("definition, speaking_style")
+      .eq("character_id", characterId)
+      .maybeSingle();
 
-  if (error) {
-    console.error("Could not load character prompt details", error);
+    if (error) {
+      console.error("Could not load character prompt details", error);
+      return null;
+    }
+
+    return {
+      definition: data?.definition ?? "",
+      speakingStyle: data?.speaking_style ?? "",
+    };
+  } catch (error) {
+    console.error("Could not initialize character prompt access", error);
     return null;
   }
-
-  return {
-    definition: data?.definition ?? "",
-    speakingStyle: data?.speaking_style ?? "",
-  };
 }
 
 export async function getEditableCharacter(
