@@ -15,6 +15,26 @@ export interface CharacterCardProps {
   layout?: "grid" | "row";
 }
 
+function isSupabaseStorageImage(src?: string | null): boolean {
+  if (!src || !process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    return false;
+  }
+
+  try {
+    const imageUrl = new URL(src);
+    const supabaseUrl = new URL(
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+    );
+
+    return (
+      imageUrl.origin === supabaseUrl.origin &&
+      imageUrl.pathname.startsWith("/storage/v1/object/")
+    );
+  } catch {
+    return false;
+  }
+}
+
 function ChatCount({ count }: { count: number }) {
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/15 bg-black/45 px-2.5 py-1.5 text-[10px] font-semibold text-white shadow-sm backdrop-blur-md sm:text-[11px]">
@@ -58,7 +78,7 @@ function CharacterImage({
           alt={name}
           fill
           sizes={sizes}
-          unoptimized
+          unoptimized={!isSupabaseStorageImage(avatarUrl)}
           className="object-cover transition-transform duration-700 ease-out group-hover:scale-105"
           onError={onError}
         />
@@ -79,7 +99,6 @@ export function CharacterCard({
   tagline,
   avatarUrl,
   chatCount,
-  creatorName: _creatorName,
   layout = "grid",
 }: CharacterCardProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
@@ -94,7 +113,6 @@ export function CharacterCard({
         href={`/characters/${id}`}
         className="group flex min-w-0 items-center gap-3 rounded-2xl border border-border/70 bg-surface p-3 transition-all duration-300 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-surface-raised hover:shadow-lg hover:shadow-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:gap-5 sm:p-4"
       >
-        {/* Character portrait */}
         <div className="relative size-[88px] shrink-0 overflow-hidden rounded-xl bg-surface-raised sm:size-[112px]">
           <CharacterImage
             name={name}
@@ -105,7 +123,6 @@ export function CharacterCard({
           />
         </div>
 
-        {/* Character details */}
         <div className="min-w-0 flex-1 py-1">
           <h2 className="truncate text-base font-bold tracking-tight text-foreground transition-colors group-hover:text-primary sm:text-lg">
             {name}
@@ -120,7 +137,6 @@ export function CharacterCard({
           </div>
         </div>
 
-        {/* Arrow */}
         <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-raised text-muted transition-all duration-300 group-hover:bg-primary group-hover:text-primary-foreground">
           <svg
             viewBox="0 0 24 24"
@@ -144,7 +160,6 @@ export function CharacterCard({
       href={`/characters/${id}`}
       className="group relative block min-w-0 overflow-hidden rounded-2xl bg-surface shadow-sm ring-1 ring-border/60 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-black/10 hover:ring-primary/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
     >
-      {/* Character portrait */}
       <div className="relative aspect-[4/5] overflow-hidden bg-surface-raised">
         <CharacterImage
           name={name}
@@ -154,15 +169,12 @@ export function CharacterCard({
           sizes="(min-width: 1280px) 250px, (min-width: 768px) 25vw, (min-width: 480px) 40vw, 70vw"
         />
 
-        {/* Subtle image overlays for text readability */}
         <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent via-45% to-black/75" />
 
-        {/* Chat count */}
         <div className="absolute right-2.5 top-2.5 sm:right-3 sm:top-3">
           <ChatCount count={chatCount} />
         </div>
 
-        {/* Character name and tagline */}
         <div className="absolute inset-x-0 bottom-0 p-3 sm:p-4">
           <h2 className="line-clamp-1 text-base font-bold tracking-tight text-white drop-shadow-sm sm:text-xl">
             {name}

@@ -1,3 +1,4 @@
+
 import { createClient } from "@/lib/supabase/server";
 
 export interface Group {
@@ -15,12 +16,45 @@ export interface GroupMember {
   avatarUrl: string | null;
 }
 
+function mapGroup(group: {
+  id: string;
+  name: string;
+  description: string | null;
+  creator_id: string | null;
+  created_at: string;
+  updated_at: string;
+}): Group {
+  return {
+    id: group.id,
+    name: group.name,
+    description: group.description,
+    creatorId: group.creator_id,
+    createdAt: group.created_at,
+    updatedAt: group.updated_at,
+  };
+}
+
+function mapGroupMember(
+  characterId: string,
+  character?: {
+    name: string;
+    avatar_url: string | null;
+  } | null,
+): GroupMember {
+  return {
+    userId: characterId,
+    name: character?.name || "A character",
+    avatarUrl: character?.avatar_url ?? null,
+  };
+}
+
 async function loadGroup(
   userId: string,
   groupId: string,
 ): Promise<Group | null> {
   const supabase = await createClient();
-  const { data: group, error } = await supabase
+
+  const { data, error } = await supabase
     .from("groups")
     .select("id, name, description, creator_id, created_at, updated_at")
     .eq("id", groupId)
@@ -31,16 +65,7 @@ async function loadGroup(
     throw error;
   }
 
-  return group
-    ? {
-        id: group.id,
-        name: group.name,
-        description: group.description,
-        creatorId: group.creator_id,
-        createdAt: group.created_at,
-        updatedAt: group.updated_at,
-      }
-    : null;
+  return data ? mapGroup(data) : null;
 }
 
 export async function getGroup(
@@ -54,6 +79,7 @@ export async function listGroupsForUser(
   userId: string,
 ): Promise<Group[]> {
   const supabase = await createClient();
+
   const { data, error } = await supabase
     .from("groups")
     .select("id, name, description, creator_id, created_at, updated_at")
@@ -64,14 +90,7 @@ export async function listGroupsForUser(
     throw error;
   }
 
-  return (data ?? []).map((group) => ({
-    id: group.id,
-    name: group.name,
-    description: group.description,
-    creatorId: group.creator_id,
-    createdAt: group.created_at,
-    updatedAt: group.updated_at,
-  }));
+  return (data ?? []).map(mapGroup);
 }
 
 export async function createGroup(
@@ -80,6 +99,7 @@ export async function createGroup(
   description?: string | null,
 ): Promise<Group> {
   const supabase = await createClient();
+
   const { data, error } = await supabase
     .from("groups")
     .insert({
@@ -94,66 +114,71 @@ export async function createGroup(
     throw error ?? new Error("Could not create the group.");
   }
 
-  return {
-    id: data.id,
-    name: data.name,
-    description: data.description,
-    creatorId: data.creator_id,
-    createdAt: data.created_at,
-    updatedAt: data.updated_at,
-  };
+  return mapGroup(data);
 }
 
 export async function listGroupMembers(
-  userId: string,
+  _userId: string,
   groupId: string,
 ): Promise<GroupMember[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+
+  const { data: memberships, error: membershipError } = await supabase
     .from("group_members")
     .select("character_id")
     .eq("group_id", groupId);
 
-  if (error) {
-    throw error;
+  if (membershipError) {
+    throw membershipError;
   }
 
-  const members: GroupMember[] = [];
-
-  for (const row of data ?? []) {
-    const { data: character, error: characterError } = await supabase
-      .from("characters")
-      .select("name, avatar_url")
-      .eq("id", row.character_id)
-      .maybeSingle();
-
-    if (characterError) {
-      throw characterError;
-    }
-
-    members.push({
-      userId: row.character_id,
-      name: character?.name || "A character",
-      avatarUrl: character?.avatar_url ?? null,
-    });
+  if (!memberships?.length) {
+    return [];
   }
 
-  return members;
+  const characterIds = memberships.map(
+    (membership) => membership.character_id,
+  );
+
+  const { data: characters, error: characterError } = await supabase
+    .from("characters")
+    .select("id, name, avatar_url")
+    .in("id", characterIds);
+
+  if (characterError) {
+    throw characterError;
+  }
+
+  const charactersById = new Map(
+    (characters ?? []).map((character) => [
+      character.id,
+      character,
+    ]),
+  );
+
+  // Preserve the original group membership order.
+  return memberships.map((membership) =>
+    mapGroupMember(
+      membership.character_id,
+      charactersById.get(membership.character_id),
+    ),
+  );
 }
 
 export async function addGroupMember(
-  userId: string,
+  _userId: string,
   groupId: string,
   targetCharacterId: string,
 ): Promise<GroupMember> {
   const supabase = await createClient();
+
   const { data, error } = await supabase
     .from("group_members")
     .insert({
       group_id: groupId,
       character_id: targetCharacterId,
     })
-    .select("group_id, character_id")
+    .select("character_id")
     .single();
 
   if (error || !data) {
@@ -170,15 +195,16 @@ export async function addGroupMember(
     throw characterError;
   }
 
-  return { userId: data.character_id, name: character?.name || "A character", avatarUrl: character?.avatar_url ?? null };
+  return mapGroupMember(data.character_id, character);
 }
 
 export async function removeGroupMember(
-  userId: string,
+  _userId: string,
   groupId: string,
   memberCharacterId: string,
 ): Promise<boolean> {
   const supabase = await createClient();
+
   const { data, error } = await supabase
     .from("group_members")
     .delete()

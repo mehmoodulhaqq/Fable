@@ -1,13 +1,17 @@
+
 import { randomUUID } from "node:crypto";
 import { CHARACTER_IMAGE_MAX_BYTES } from "@/lib/constants";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 
 const CHARACTER_BUCKET = "character-images";
 const GALLERY_BUCKET = "gallery-private";
+const SIGNED_URL_EXPIRY_SECONDS = 60 * 30;
+
 const BUCKETS = {
   character: CHARACTER_BUCKET,
   gallery: GALLERY_BUCKET,
 };
+
 const MIME_EXTENSIONS: Record<string, string> = {
   "image/png": "png",
   "image/jpeg": "jpg",
@@ -45,6 +49,42 @@ function hasValidSignature(buffer: Buffer, mimeType: string): boolean {
   return false;
 }
 
+/**
+ * Supports both storage paths and older signed URLs already saved
+ * in gallery_items.image_url.
+ */
+export function getGalleryObjectPath(imagePathOrUrl: string): string {
+  if (!imagePathOrUrl.startsWith("http")) {
+    return imagePathOrUrl;
+  }
+
+  try {
+    const url = new URL(imagePathOrUrl);
+    const marker = `/object/sign/${GALLERY_BUCKET}/`;
+    const markerIndex = url.pathname.indexOf(marker);
+
+    if (markerIndex === -1) {
+      throw new MediaError("Invalid gallery image reference.");
+    }
+
+    const encodedPath = url.pathname.slice(
+      markerIndex + marker.length,
+    );
+
+    if (!encodedPath) {
+      throw new MediaError("Invalid gallery image reference.");
+    }
+
+    return decodeURIComponent(encodedPath);
+  } catch (error) {
+    if (error instanceof MediaError) {
+      throw error;
+    }
+
+    throw new MediaError("Invalid gallery image reference.");
+  }
+}
+
 async function uploadImageBuffer(
   userId: string,
   buffer: Buffer,
@@ -72,45 +112,109 @@ async function uploadImageBuffer(
 
   const supabase = await createClient();
   const path = `${userId}/${randomUUID()}.${extension}`;
-  const { error } = await supabase.storage.from(bucketName).upload(path, buffer, {
-    contentType: mimeType,
-    cacheControl: "31536000",
-    upsert: false,
-  });
+
+  const { error } = await supabase.storage
+    .from(bucketName)
+    .upload(path, buffer, {
+      contentType: mimeType,
+      cacheControl: "31536000",
+      upsert: false,
+    });
 
   if (error) {
     console.error(`Could not upload image to ${bucketName}`, error);
-
     throw new MediaError("Could not save the image.", 503);
   }
 
-  // For the private gallery bucket, generate a signed URL that expires in 30 minutes
-  // For the character-images bucket, return the public URL
   if (bucket === "gallery") {
-    const { data, error } = await supabase.storage
+    const { data, error: signedUrlError } = await supabase.storage
       .from(bucketName)
-      .createSignedUrl(path, 60 * 30);
-    if (error) {
-      console.error("Could not generate signed URL", error);
+      .createSignedUrl(path, SIGNED_URL_EXPIRY_SECONDS);
+
+    if (signedUrlError || !data) {
+      console.error(
+        "Could not generate signed URL",
+        signedUrlError,
+      );
       throw new MediaError("Could not generate signed URL.", 503);
     }
+
     return data.signedUrl;
-  } else {
-    const { data } = supabase.storage.from(bucketName).getPublicUrl(path);
-    return data.publicUrl;
   }
+
+  const { data } = supabase.storage
+    .from(bucketName)
+    .getPublicUrl(path);
+
+  return data.publicUrl;
 }
 
-export async function generateSignedUrl(imagePath: string): Promise<string> {
+/**
+ * Generates signed URLs for multiple private gallery images
+ * in a single Storage request.
+ */
+export async function generateSignedUrls(
+  imagePaths: string[],
+): Promise<string[]> {
+  if (imagePaths.length === 0) {
+    return [];
+  }
+
+  const normalizedPaths = imagePaths.map(getGalleryObjectPath);
   const supabase = await createClient();
+
   const { data, error } = await supabase.storage
     .from(GALLERY_BUCKET)
-    .createSignedUrl(imagePath, 60 * 30);
-  if (error) {
-    console.error("Could not generate signed URL", error);
+    .createSignedUrls(
+      normalizedPaths,
+      SIGNED_URL_EXPIRY_SECONDS,
+    );
+
+  if (error || !data) {
+    console.error("Could not generate gallery signed URLs", error);
+    throw new MediaError("Could not generate signed URLs.", 503);
+  }
+
+  const urlsByPath = new Map<string, string>();
+
+  for (const result of data) {
+    if (result.path && result.signedUrl) {
+      urlsByPath.set(result.path, result.signedUrl);
+    }
+  }
+
+  const signedUrls = normalizedPaths.map((path) =>
+    urlsByPath.get(path),
+  );
+
+  if (signedUrls.some((url) => !url)) {
+    console.error(
+      "Some gallery images could not receive signed URLs",
+      data.filter((result) => !result.path || !result.signedUrl),
+    );
+
+    throw new MediaError("Could not generate signed URLs.", 503);
+  }
+
+  return signedUrls.map((url) => {
+    if (!url) {
+      throw new MediaError("Could not generate signed URLs.", 503);
+    }
+
+    return url;
+  });
+}
+
+export async function generateSignedUrl(
+  imagePath: string,
+): Promise<string> {
+  const [signedUrl] = await generateSignedUrls([imagePath]);
+
+  if (!signedUrl) {
     throw new MediaError("Could not generate signed URL.", 503);
   }
-  return data.signedUrl;
+
+  return signedUrl;
 }
 
 export async function uploadCharacterImage(
@@ -133,9 +237,9 @@ export async function uploadGeneratedCharacterImage(
 }
 
 /** Upload for guests - no Supabase Auth required.
- *  The server validates the file and assigns a guest session ownership.
- *  Guest images are stored under guest-{sessionId}/ prefix and can be
- *  migrated to the user's account when they register.
+ * The server validates the file and assigns a guest session ownership.
+ * Guest images are stored under guest-{sessionId}/ prefix and can be
+ * migrated to the user's account when they register.
  */
 export async function uploadGuestCharacterImage(
   userId: string | null,
@@ -148,8 +252,8 @@ export async function uploadGuestCharacterImage(
 
   const buffer = Buffer.from(await file.arrayBuffer());
 
-  // Validate file
   const extension = MIME_EXTENSIONS[file.type];
+
   if (!extension) {
     throw new MediaError("Use a PNG, JPEG or WebP image.", 415);
   }
@@ -163,15 +267,11 @@ export async function uploadGuestCharacterImage(
   }
 
   const supabase = await createClient();
-
-  // Use provided guestSessionId, or generate a new one
   const sessionId = guestSessionId ?? randomUUID();
-
-  // Upload under guest-{sessionId}/ prefix
   const path = `guest-${sessionId}/${randomUUID()}.${extension}`;
 
   const { error } = await supabase.storage
-    .from("character-images")
+    .from(CHARACTER_BUCKET)
     .upload(path, buffer, {
       contentType: file.type,
       cacheControl: "31536000",
@@ -183,9 +283,14 @@ export async function uploadGuestCharacterImage(
     throw new MediaError("Could not save the image.", 503);
   }
 
-  const { data } = supabase.storage.from("character-images").getPublicUrl(path);
+  const { data } = supabase.storage
+    .from(CHARACTER_BUCKET)
+    .getPublicUrl(path);
 
-  return { url: data.publicUrl, guestSessionId: sessionId };
+  return {
+    url: data.publicUrl,
+    guestSessionId: sessionId,
+  };
 }
 
 export { uploadImageBuffer };
