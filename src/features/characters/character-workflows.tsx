@@ -92,12 +92,16 @@ function useImageStudio(initialAppearance = "", initialAvatar: string | null) {
   const [generating, setGenerating] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadSuccess, setUploadSuccess] = useState(false);
+  const [generationSuccess, setGenerationSuccess] = useState<number | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
 
   async function generate(): Promise<boolean> {
     const prompt = appearance.trim();
 
     setUploadSuccess(false);
+    setGenerationSuccess(null);
 
     if (prompt.length < 10) {
       setError("Describe the appearance in a little more detail.");
@@ -129,6 +133,7 @@ function useImageStudio(initialAppearance = "", initialAvatar: string | null) {
 
       setImages(urls);
       setSelectedImage(urls[0]);
+      setGenerationSuccess(urls.length);
       return true;
     } catch {
       setError("Could not generate images. Check your connection and try again.");
@@ -140,6 +145,7 @@ function useImageStudio(initialAppearance = "", initialAvatar: string | null) {
 
   async function uploadFile(file: File): Promise<boolean> {
     setUploadSuccess(false);
+    setGenerationSuccess(null);
 
     if (file.size > 5 * 1024 * 1024) {
       setError("Images must be 5 MB or smaller.");
@@ -195,6 +201,7 @@ function useImageStudio(initialAppearance = "", initialAvatar: string | null) {
     generating,
     uploading,
     uploadSuccess,
+    generationSuccess,
     error,
     generate,
     uploadFile,
@@ -257,7 +264,9 @@ function ImageActions({
           disabled={busy}
           className="min-h-11 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-cyan-950/30 hover:brightness-110"
         >
-          Generate four variations
+          {studio.generating
+            ? "Generating images…"
+            : "Generate four variations"}
         </Button>
 
         <label
@@ -284,9 +293,22 @@ function ImageActions({
         </label>
       </div>
 
+      {studio.generationSuccess !== null ? (
+        <p
+          role="status"
+          aria-live="polite"
+          className="rounded-xl border border-emerald-400/20 bg-emerald-400/[0.07] px-3 py-2 text-xs font-medium text-emerald-300"
+        >
+          ✓ {studio.generationSuccess}{" "}
+          {studio.generationSuccess === 1 ? "portrait" : "portraits"} generated
+          successfully! Your images are ready to choose.
+        </p>
+      ) : null}
+
       {studio.uploadSuccess ? (
         <p
           role="status"
+          aria-live="polite"
           className="text-xs font-medium text-emerald-300"
         >
           ✓ Your image has been uploaded successfully.
@@ -384,7 +406,9 @@ function VisibilityPicker({
               <span
                 className={cn(
                   "absolute right-3 top-3 size-2 rounded-full",
-                  active ? "bg-cyan-300 shadow-[0_0_9px_rgba(103,232,249,0.8)]" : "bg-slate-700",
+                  active
+                    ? "bg-cyan-300 shadow-[0_0_9px_rgba(103,232,249,0.8)]"
+                    : "bg-slate-700",
                 )}
               />
             </label>
