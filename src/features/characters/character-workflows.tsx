@@ -998,6 +998,7 @@ export function CharacterEditor({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const imageBusy = studio.generating || studio.uploading;
 
   function toggleCategory(id: string) {
@@ -1022,11 +1023,48 @@ export function CharacterEditor({
     );
   }
 
+  async function handleDelete() {
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${character.name}"? This action cannot be undone.`,
+    );
+
+    if (!confirmed) return;
+
+    setDeleting(true);
+    setFormError(null);
+
+    try {
+      const response = await fetch("/api/characters", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: character.id }),
+      });
+
+      const payload: unknown = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        setFormError(
+          readError(payload) ?? "Could not delete the character.",
+        );
+        return;
+      }
+
+      router.push("/");
+      router.refresh();
+    } catch {
+      setFormError(
+        "Could not delete the character. Check your connection and try again.",
+      );
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (imageBusy || saving) {
-      setFormError("Wait for the image operation to finish before saving your character.");
+    if (imageBusy || saving || deleting) {
+      setFormError("Wait for the current operation to finish before saving your character.");
       return;
     }
 
@@ -1247,6 +1285,27 @@ export function CharacterEditor({
           </div>
         </div>
 
+        <div className="rounded-3xl border border-red-400/20 bg-red-400/[0.035] p-5 sm:p-7">
+          <h2 className="text-sm font-semibold text-red-300">
+            Delete character
+          </h2>
+
+          <p className="mt-2 text-sm leading-relaxed text-slate-400">
+            Permanently delete this character. This action cannot be undone.
+          </p>
+
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => void handleDelete()}
+            loading={deleting}
+            disabled={saving || imageBusy || deleting}
+            className="mt-4 rounded-xl border border-red-400/30 bg-red-400/[0.08] text-red-300 hover:bg-red-400/[0.15]"
+          >
+            Delete character
+          </Button>
+        </div>
+
         <FormError message={formError} />
 
         <div className="flex flex-col-reverse gap-3 border-t border-white/[0.08] pt-5 sm:flex-row sm:items-center sm:justify-between">
@@ -1254,7 +1313,7 @@ export function CharacterEditor({
             type="button"
             variant="secondary"
             onClick={() => router.push(`/characters/${character.id}`)}
-            disabled={saving || imageBusy}
+            disabled={saving || imageBusy || deleting}
             className="rounded-xl border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]"
           >
             Cancel
@@ -1263,7 +1322,7 @@ export function CharacterEditor({
           <Button
             type="submit"
             loading={saving}
-            disabled={imageBusy}
+            disabled={imageBusy || deleting}
             className="rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-lg shadow-blue-950/30 hover:brightness-110"
           >
             Save changes <span aria-hidden="true">✓</span>
