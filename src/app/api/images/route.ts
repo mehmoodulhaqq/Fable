@@ -1,4 +1,3 @@
-
 import { NextResponse } from "next/server";
 
 import {
@@ -102,7 +101,9 @@ export async function POST(request: Request) {
       CHARACTER_IMAGE_VARIATIONS,
     );
 
-    const urls = await Promise.all(
+    // Save each generated image independently. One failed upload should
+    // not prevent the other successfully generated images from being used.
+    const uploadResults = await Promise.allSettled(
       generated.map((image) =>
         uploadGeneratedCharacterImage(
           user.id,
@@ -111,6 +112,46 @@ export async function POST(request: Request) {
         ),
       ),
     );
+
+    const urls = uploadResults
+      .filter(
+        (result): result is PromiseFulfilledResult<string> =>
+          result.status === "fulfilled",
+      )
+      .map((result) => result.value);
+
+    if (urls.length === 0) {
+      const firstFailure = uploadResults.find(
+        (result): result is PromiseRejectedResult =>
+          result.status === "rejected",
+      );
+
+      if (firstFailure?.reason instanceof MediaError) {
+        throw firstFailure.reason;
+      }
+
+      console.error(
+        "All generated images failed to upload",
+        uploadResults
+          .filter(
+            (result): result is PromiseRejectedResult =>
+              result.status === "rejected",
+          )
+          .map((result) => result.reason),
+      );
+
+      throw new MediaError("Could not save the generated images.");
+    }
+
+    if (urls.length < generated.length) {
+      console.warn(
+        "Some generated images could not be uploaded",
+        {
+          generated: generated.length,
+          uploaded: urls.length,
+        },
+      );
+    }
 
     return NextResponse.json({
       images: urls.map((url) => ({ url })),
