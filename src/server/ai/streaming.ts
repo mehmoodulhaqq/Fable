@@ -216,6 +216,9 @@ async function* streamModel(
       body: JSON.stringify(body),
       signal: attempt.signal,
     });
+
+    // Start a fresh inactivity window once response headers arrive.
+    attempt.refreshTimeout();
   } catch (error) {
     attempt.cleanup();
 
@@ -278,6 +281,9 @@ async function* streamModel(
           break;
         }
 
+        // Reset the timeout whenever the network delivers more data.
+        attempt.refreshTimeout();
+
         buffer += decoder.decode(value, { stream: true });
 
         const extracted = extractSseEvents(buffer);
@@ -330,7 +336,6 @@ async function* streamModel(
         responseStatus: response.status,
       });
 
-      // Allow the next configured model to be attempted.
       throw new TemporaryStreamError(
         `${model} returned a response without text.`,
       );
@@ -367,6 +372,9 @@ export async function* streamGeminiText(
     }
 
     let emittedText = false;
+    let firstTokenMs: number | null = null;
+
+    const attemptStartedAt = Date.now();
 
     try {
       for await (const event of streamModel(
@@ -375,18 +383,42 @@ export async function* streamGeminiText(
         options,
         prompt,
       )) {
+        if (!emittedText) {
+          firstTokenMs = Date.now() - attemptStartedAt;
+        }
+
         emittedText = true;
         yield event;
       }
 
+      console.info("Gemini streaming model completed", {
+        model,
+        firstTokenMs,
+        durationMs: Date.now() - attemptStartedAt,
+      });
+
       return;
     } catch (error) {
+      const durationMs = Date.now() - attemptStartedAt;
+
       // Never switch models after the user has received part of a response.
       if (emittedText) {
+        console.warn("Gemini streaming model failed after output", {
+          model,
+          firstTokenMs,
+          durationMs,
+        });
+
         throw error;
       }
 
       if (error instanceof GeminiError) {
+        console.warn("Gemini streaming model failed", {
+          model,
+          durationMs,
+          status: error.status,
+        });
+
         throw error;
       }
 
@@ -401,10 +433,11 @@ export async function* streamGeminiText(
       lastError =
         error instanceof Error ? error : new Error(String(error));
 
-      console.warn(
-        `Gemini model ${model} stream failed`,
-        lastError.message,
-      );
+      console.warn("Gemini streaming model failed", {
+        model,
+        durationMs,
+        error: lastError.message,
+      });
     }
   }
 

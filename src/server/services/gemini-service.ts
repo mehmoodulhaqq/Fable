@@ -90,18 +90,32 @@ export function buildGeminiRequestBody(
   return body;
 }
 
+/**
+ * Creates a request timeout and forwards external cancellation.
+ *
+ * refreshTimeout() resets the timeout when a streaming response
+ * receives new network data. Non-streaming requests can keep the
+ * original total-attempt timeout.
+ */
 export function createAttemptSignal(signal?: AbortSignal) {
   const controller = new AbortController();
   let timedOut = false;
+  let timer: ReturnType<typeof setTimeout>;
 
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort(
-      new DOMException("Gemini request timed out.", "TimeoutError"),
-    );
-  }, ATTEMPT_TIMEOUT_MS);
+  const startTimer = () => {
+    clearTimeout(timer);
+
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort(
+        new DOMException("Gemini request timed out.", "TimeoutError"),
+      );
+    }, ATTEMPT_TIMEOUT_MS);
+  };
 
   const forwardAbort = () => controller.abort(signal?.reason);
+
+  startTimer();
 
   if (signal?.aborted) {
     forwardAbort();
@@ -114,6 +128,12 @@ export function createAttemptSignal(signal?: AbortSignal) {
 
     timedOut() {
       return timedOut;
+    },
+
+    refreshTimeout() {
+      if (!controller.signal.aborted) {
+        startTimer();
+      }
     },
 
     cleanup() {
@@ -270,7 +290,6 @@ async function requestModel(
       blockReason: payload.promptFeedback?.blockReason ?? null,
     });
 
-    // An empty response can be temporary, so allow model fallback.
     throw new TemporaryGeminiError(
       `${model} returned an empty response.`,
     );
@@ -306,6 +325,8 @@ export async function generateGeminiText(
       request.signal.throwIfAborted();
     }
 
+    const attemptStartedAt = Date.now();
+
     try {
       const text = await requestModel(
         model,
@@ -314,9 +335,22 @@ export async function generateGeminiText(
         prompt,
       );
 
+      console.info("Gemini model completed", {
+        model,
+        durationMs: Date.now() - attemptStartedAt,
+      });
+
       return { text, model };
     } catch (error) {
+      const durationMs = Date.now() - attemptStartedAt;
+
       if (error instanceof GeminiError) {
+        console.warn("Gemini model failed", {
+          model,
+          durationMs,
+          status: error.status,
+        });
+
         throw error;
       }
 
@@ -327,7 +361,11 @@ export async function generateGeminiText(
       lastError =
         error instanceof Error ? error : new Error(String(error));
 
-      console.warn(`Gemini model ${model} failed`, lastError.message);
+      console.warn("Gemini model failed", {
+        model,
+        durationMs,
+        error: lastError.message,
+      });
     }
   }
 

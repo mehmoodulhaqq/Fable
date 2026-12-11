@@ -1,12 +1,13 @@
 
 import type { Metadata } from "next";
 import Link from "next/link";
+
 import { Avatar } from "@/components/avatar";
 import { GuestChatsList } from "@/features/conversations/guest-chat-client";
-import { getDiscoveryCharacters } from "@/server/services/discovery-service";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/server/security/authorization";
-import { listConversationsForUser } from "@/server/services/conversation-service";
+import { getDiscoveryCharacters } from "@/server/services/discovery-service";
+import { listConversationSummariesForUser } from "@/server/services/conversation-service";
 
 export const instant = false;
 
@@ -21,11 +22,14 @@ export default async function ChatsPage() {
     const publicCharacters = await getDiscoveryCharacters();
 
     const characterNames = Object.fromEntries(
-      publicCharacters.map((character) => [character.id, character.name])
+      publicCharacters.map((character) => [character.id, character.name]),
     );
 
     const characterAvatarUrls = Object.fromEntries(
-      publicCharacters.map((character) => [character.id, character.avatarUrl])
+      publicCharacters.map((character) => [
+        character.id,
+        character.avatarUrl,
+      ]),
     );
 
     return (
@@ -52,21 +56,28 @@ export default async function ChatsPage() {
     );
   }
 
-  const conversations = await listConversationsForUser(user.id);
+  const conversations = await listConversationSummariesForUser(user.id);
 
   const characterIds = [
-    ...new Set(conversations.map((conversation) => conversation.characterId)),
+    ...new Set(
+      conversations.map((conversation) => conversation.characterId),
+    ),
   ];
 
   const supabase = await createClient();
+
   const characterNames = new Map<string, string>();
   const characterAvatars = new Map<string, string | null>();
 
   if (characterIds.length > 0) {
-    const { data: characters } = await supabase
+    const { data: characters, error } = await supabase
       .from("characters")
       .select("id, name, avatar_url")
       .in("id", characterIds);
+
+    if (error) {
+      throw error;
+    }
 
     for (const character of characters ?? []) {
       characterNames.set(character.id, character.name);
@@ -76,7 +87,6 @@ export default async function ChatsPage() {
 
   return (
     <main className="mx-auto min-h-full w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
-      {/* Page heading */}
       <header className="mb-8 sm:mb-10">
         <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">
           Your conversations
@@ -96,13 +106,14 @@ export default async function ChatsPage() {
           {conversations.length > 0 && (
             <span className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted">
               {conversations.length}{" "}
-              {conversations.length === 1 ? "conversation" : "conversations"}
+              {conversations.length === 1
+                ? "conversation"
+                : "conversations"}
             </span>
           )}
         </div>
       </header>
 
-      {/* Empty state */}
       {conversations.length === 0 ? (
         <section className="flex min-h-[360px] flex-col items-center justify-center rounded-3xl border border-dashed border-border bg-surface/40 px-6 py-12 text-center">
           <div className="mb-5 flex size-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
@@ -148,14 +159,11 @@ export default async function ChatsPage() {
 
           <ul className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border bg-surface">
             {conversations.map((conversation) => {
-              const lastMessage =
-                conversation.messages[conversation.messages.length - 1];
-
               const characterName =
                 characterNames.get(conversation.characterId) ?? "A character";
 
-              const messagePreview = lastMessage?.content
-                ? lastMessage.content.replace(/\s+/g, " ").trim()
+              const messagePreview = conversation.latestMessage
+                ? conversation.latestMessage.replace(/\s+/g, " ").trim()
                 : "Start a new conversation";
 
               return (
@@ -164,7 +172,6 @@ export default async function ChatsPage() {
                     href={`/characters/${conversation.characterId}/chat/${conversation.id}`}
                     className="group flex items-center gap-3 px-4 py-4 transition-colors hover:bg-surface-raised sm:gap-4 sm:px-5 sm:py-5"
                   >
-                    {/* Character avatar */}
                     <div className="relative shrink-0">
                       <Avatar
                         src={characterAvatars.get(conversation.characterId)}
@@ -175,7 +182,6 @@ export default async function ChatsPage() {
                       <span className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-surface bg-emerald-500" />
                     </div>
 
-                    {/* Conversation information */}
                     <div className="min-w-0 flex-1">
                       <div className="mb-1 flex items-center justify-between gap-3">
                         <h3 className="truncate text-sm font-semibold text-foreground transition-colors group-hover:text-primary sm:text-base">
@@ -183,8 +189,8 @@ export default async function ChatsPage() {
                         </h3>
 
                         <span className="shrink-0 text-[11px] text-muted">
-                          {conversation.messages.length}{" "}
-                          {conversation.messages.length === 1
+                          {conversation.messageCount}{" "}
+                          {conversation.messageCount === 1
                             ? "message"
                             : "messages"}
                         </span>
@@ -195,7 +201,6 @@ export default async function ChatsPage() {
                       </p>
                     </div>
 
-                    {/* Continue indicator */}
                     <div className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted transition-all group-hover:bg-primary/10 group-hover:text-primary">
                       <svg
                         viewBox="0 0 24 24"

@@ -120,6 +120,29 @@ function toTurns(
   }));
 }
 
+function createTimingTracker() {
+  const startedAt = performance.now();
+  const stages: Record<string, number> = {};
+
+  return {
+    mark(name: string, stageStartedAt: number) {
+      stages[name] = Math.round(performance.now() - stageStartedAt);
+    },
+
+    startStage() {
+      return performance.now();
+    },
+
+    log(extra: Record<string, number> = {}) {
+      console.info("Fable chat performance", {
+        totalMs: Math.round(performance.now() - startedAt),
+        ...stages,
+        ...extra,
+      });
+    },
+  };
+}
+
 function streamResponse(
   run: (
     send: (event: Record<string, unknown>) => void,
@@ -173,6 +196,8 @@ function streamResponse(
 }
 
 export async function POST(request: Request) {
+  const timing = createTimingTracker();
+
   if (!isSupabaseConfigured()) {
     return NextResponse.json(
       { error: "Sign-in is not configured yet." },
@@ -226,13 +251,17 @@ export async function POST(request: Request) {
 
     // Authenticated users must never be treated as guests
     // just because an old guest cookie exists.
+    let stageStartedAt = timing.startStage();
     const user = await getCurrentUser().catch(() => null);
+    timing.mark("authenticationMs", stageStartedAt);
 
     let isGuest = false;
 
     if (!user) {
+      stageStartedAt = timing.startStage();
       const cookieStore = await cookies();
       const guestCookie = cookieStore.get(GUEST_COOKIE)?.value;
+      timing.mark("guestSessionCheckMs", stageStartedAt);
 
       if (!guestCookie) {
         return NextResponse.json(
@@ -254,7 +283,9 @@ export async function POST(request: Request) {
       isGuest = true;
     }
 
+    stageStartedAt = timing.startStage();
     const character = await getCharacterProfile(characterId);
+    timing.mark("characterProfileMs", stageStartedAt);
 
     if (!character) {
       return NextResponse.json(
@@ -292,21 +323,11 @@ export async function POST(request: Request) {
     let conversationToReplace: Conversation | null = null;
     let guestPreviousMessages: IncomingMessage[] = [];
 
+    stageStartedAt = timing.startStage();
+
     if (isGuest) {
       guestPreviousMessages = parseHistory(history);
-
-      // Guest history is supplied by the client. During retry,
-      // the frontend sends only the messages before the user
-      // message being retried, along with that original message.
-      // Do not search for retryMessageId in this shortened history.
-      if (
-        typeof retryMessageId === "string" &&
-        retryMessageId.trim()
-      ) {
-        previousTurns = toTurns(guestPreviousMessages);
-      } else {
-        previousTurns = toTurns(guestPreviousMessages);
-      }
+      previousTurns = toTurns(guestPreviousMessages);
     } else {
       const userId = user!.id;
 
@@ -389,12 +410,16 @@ export async function POST(request: Request) {
       }
     }
 
+    timing.mark("conversationLoadMs", stageStartedAt);
+
     // Retrieve roleplay details on the server, separately from
     // the public character profile.
+    stageStartedAt = timing.startStage();
     const promptDetails = await getCharacterPromptDetails(
       characterId,
       user?.id ?? null,
     );
+    timing.mark("promptDetailsMs", stageStartedAt);
 
     const definition =
       promptDetails?.definition ||
@@ -410,6 +435,7 @@ export async function POST(request: Request) {
 
     const speakingStyle = promptDetails?.speakingStyle ?? "";
 
+    stageStartedAt = timing.startStage();
     const context = buildContext({ turns: previousTurns });
 
     const prompt = buildPrompt({
@@ -418,6 +444,7 @@ export async function POST(request: Request) {
       message: trimmedMessage,
       context,
     });
+    timing.mark("promptBuildMs", stageStartedAt);
 
     const userMessage: IncomingMessage = {
       id: crypto.randomUUID(),
@@ -430,6 +457,8 @@ export async function POST(request: Request) {
 
     return streamResponse(async (send) => {
       let reply = "";
+      let firstChunkAt: number | null = null;
+      const providerStartedAt = performance.now();
 
       for await (const chunk of streamGeminiText({
         prompt,
@@ -439,6 +468,10 @@ export async function POST(request: Request) {
           throw new Error("The request was cancelled.");
         }
 
+        if (firstChunkAt === null) {
+          firstChunkAt = performance.now();
+        }
+
         reply += chunk.text;
 
         send({
@@ -446,6 +479,8 @@ export async function POST(request: Request) {
           text: chunk.text,
         });
       }
+
+      const providerFinishedAt = performance.now();
 
       reply = reply.trim();
 
@@ -477,6 +512,17 @@ export async function POST(request: Request) {
 
         conversation.characterId = characterId;
 
+        timing.log({
+          timeToFirstChunkMs:
+            firstChunkAt === null
+              ? -1
+              : Math.round(firstChunkAt - providerStartedAt),
+          providerTotalMs: Math.round(
+            providerFinishedAt - providerStartedAt,
+          ),
+          persistenceMs: 0,
+        });
+
         send({
           type: "done",
           conversation,
@@ -486,6 +532,7 @@ export async function POST(request: Request) {
       }
 
       const userId = user!.id;
+      const persistenceStartedAt = performance.now();
 
       const conversation =
         conversationToReplace ??
@@ -525,12 +572,28 @@ export async function POST(request: Request) {
         throw new Error("Could not load the completed conversation.");
       }
 
+      const persistenceFinishedAt = performance.now();
+
+      timing.log({
+        timeToFirstChunkMs:
+          firstChunkAt === null
+            ? -1
+            : Math.round(firstChunkAt - providerStartedAt),
+        providerTotalMs: Math.round(
+          providerFinishedAt - providerStartedAt,
+        ),
+        persistenceMs: Math.round(
+          persistenceFinishedAt - persistenceStartedAt,
+        ),
+      });
+
       send({
         type: "done",
         conversation: finalConversation,
       });
     });
   } catch (error) {
+    timing.log();
     return errorResponse(error);
   }
 }

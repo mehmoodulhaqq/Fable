@@ -311,40 +311,48 @@ export async function getCharacterProfile(
 /**
  * Retrieves private roleplay details for an authorized chat.
  *
- * Public characters may be chatted with by anyone.
- * Private characters may only be chatted with by their creator.
+ * Only the character's visibility and creator ID are loaded for
+ * authorization. The full public profile is not needed here.
  *
- * The returned details stay on the server and are not added to
- * the public CharacterProfile response.
- */
-
-/**
- * Retrieves private roleplay details for an authorized chat.
- *
- * Public characters may be chatted with by anyone.
- * Private characters may only be chatted with by their creator.
- *
- * Authorization is checked using the regular server client first.
- * The admin client is used only after that check succeeds.
- *
- * The returned details stay on the server and are not added to
- * the public CharacterProfile response.
+ * The admin client is used only after authorization succeeds.
+ * Private details remain server-side.
  */
 export async function getCharacterPromptDetails(
   characterId: string,
   userId: string | null,
 ): Promise<CharacterPromptDetails | null> {
-  const profile = await getCharacterProfile(characterId);
-
-  if (!profile) {
-    return null;
-  }
-
-  if (profile.visibility === "private" && profile.creatorId !== userId) {
+  if (!isSupabaseConfigured()) {
     return null;
   }
 
   try {
+    const supabase = await createClient();
+
+    const { data: character, error: characterError } = await supabase
+      .from("characters")
+      .select("creator_id, visibility")
+      .eq("id", characterId)
+      .maybeSingle();
+
+    if (characterError) {
+      console.error(
+        "Could not verify character access for chat",
+        characterError,
+      );
+      return null;
+    }
+
+    if (!character) {
+      return null;
+    }
+
+    if (
+      character.visibility === "private" &&
+      character.creator_id !== userId
+    ) {
+      return null;
+    }
+
     const admin = createAdminClient();
 
     const { data, error } = await admin

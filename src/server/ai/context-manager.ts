@@ -1,4 +1,5 @@
-const MAX_RECENT_TURNS = 8;
+
+const MAX_RECENT_MESSAGES = 8;
 const MAX_MEMORIES = 4;
 
 export interface ConversationTurn {
@@ -12,7 +13,7 @@ export interface MemoryEntry {
 }
 
 export interface ContextInput {
-  /** Recent turns of the current conversation. */
+  /** Recent messages from the current conversation. */
   turns?: ConversationTurn[];
   /** Memories to include in the context. */
   memories?: MemoryEntry[];
@@ -23,17 +24,27 @@ export interface ContextInput {
 export function buildContext(input: ContextInput): string {
   const parts: string[] = [];
 
-  if (input.historySummary?.trim()) {
-    parts.push(input.historySummary.trim());
+  const summary = input.historySummary?.trim();
+
+  if (summary) {
+    parts.push(summary);
   }
 
   for (const memory of (input.memories ?? []).slice(-MAX_MEMORIES)) {
-    parts.push(`Memory: ${memory.content.trim()}`);
+    const content = memory.content.trim();
+
+    if (content) {
+      parts.push(`Memory: ${content}`);
+    }
   }
 
-  for (const turn of (input.turns ?? []).slice(-MAX_RECENT_TURNS)) {
+  for (const turn of (input.turns ?? []).slice(-MAX_RECENT_MESSAGES)) {
+    const content = turn.content.trim();
+
+    if (!content) continue;
+
     const label = turn.role === "user" ? "User" : "Character";
-    parts.push(`${label}: ${turn.content.trim()}`);
+    parts.push(`${label}: ${content}`);
   }
 
   if (parts.length === 0) {

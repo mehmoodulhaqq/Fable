@@ -8,7 +8,7 @@ import { EmptyState } from "@/components/feedback-states";
 import { GuestHistoryList } from "@/features/conversations/guest-chat-client";
 import { getCurrentUser } from "@/server/security/authorization";
 import { getCharacterProfile } from "@/server/services/character-service";
-import { listConversationsForCharacter } from "@/server/services/conversation-service";
+import { listConversationSummariesForCharacter } from "@/server/services/conversation-service";
 
 export const instant = false;
 
@@ -77,7 +77,7 @@ export default async function HistoryPage({
     );
   }
 
-  const conversations = await listConversationsForCharacter(
+  const conversations = await listConversationSummariesForCharacter(
     user.id,
     characterId,
   );
@@ -170,8 +170,8 @@ export default async function HistoryPage({
                         </span>
 
                         <span className="mt-1 block text-xs text-muted">
-                          {conversation.messages.length}{" "}
-                          {conversation.messages.length === 1
+                          {conversation.messageCount}{" "}
+                          {conversation.messageCount === 1
                             ? "message"
                             : "messages"}
                           <span className="mx-2 text-border">•</span>
