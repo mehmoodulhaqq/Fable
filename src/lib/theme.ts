@@ -1,7 +1,8 @@
+
 import type { ThemeId } from "@/types/domain";
 
-export const DEFAULT_THEME: ThemeId = "midnight-ocean";
-export const THEME_STORAGE_KEY = "fable.theme";
+export const DEFAULT_THEME: ThemeId = "crimson-story";
+export const THEME_STORAGE_KEY = "fable.theme.v2";
 
 export const THEME_BACKGROUNDS: Record<ThemeId, string> = {
   "midnight-ocean": "#0b1118",
@@ -44,7 +45,10 @@ export function applyTheme(themeId: ThemeId): void {
   }
 
   document.documentElement.setAttribute("data-theme", themeId);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_BACKGROUNDS[themeId]);
+
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", THEME_BACKGROUNDS[themeId]);
 
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, themeId);
@@ -56,10 +60,27 @@ export function applyTheme(themeId: ThemeId): void {
 export const THEME_INIT_SCRIPT = `(() => {
   try {
     var theme = window.localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});
-    if (theme && ${JSON.stringify(THEME_IDS)}.indexOf(theme) !== -1) {
-      document.documentElement.setAttribute("data-theme", theme);
-      var meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute("content", ${JSON.stringify(Object.fromEntries(THEMES.map((theme) => [theme.id, THEME_BACKGROUNDS[theme.id]])))}[theme]);
+
+    if (!theme || ${JSON.stringify(THEME_IDS)}.indexOf(theme) === -1) {
+      theme = ${JSON.stringify(DEFAULT_THEME)};
+    }
+
+    document.documentElement.setAttribute("data-theme", theme);
+
+    var meta = document.querySelector('meta[name="theme-color"]');
+
+    if (meta) {
+      meta.setAttribute(
+        "content",
+        ${JSON.stringify(
+          Object.fromEntries(
+            THEMES.map((theme) => [
+              theme.id,
+              THEME_BACKGROUNDS[theme.id],
+            ])
+          )
+        )}[theme]
+      );
     }
   } catch (error) {}
 })();`;
