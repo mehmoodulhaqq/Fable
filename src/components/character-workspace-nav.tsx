@@ -3,6 +3,7 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+
 import { cn } from "@/lib/utils";
 
 type IconName = "chat" | "memory" | "info" | "history";
@@ -62,39 +63,67 @@ export function CharacterWorkspaceNav({
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
+  // Extract the conversation ID from the chat URL.
+  // Example: /characters/abc/chat/xyz
+  const pathSegments = pathname.split("/");
+
+  const chatIndex = pathSegments.indexOf("chat");
+
+  const conversationIdFromPath =
+    chatIndex >= 0 ? pathSegments[chatIndex + 1] : undefined;
+
+  // Prefer an explicitly supplied ID, then the URL path,
+  // and finally the query parameter.
   const currentConversationId =
-    conversationId || searchParams.get("conversationId");
+    conversationId ||
+    conversationIdFromPath ||
+    searchParams.get("conversationId");
 
-  const query = currentConversationId
-    ? `?conversationId=${encodeURIComponent(currentConversationId)}`
-    : "";
+  // Preserve the conversation ID when switching sections.
+  const queryParams = new URLSearchParams(searchParams.toString());
 
-  const items = [
+  if (currentConversationId) {
+    queryParams.set("conversationId", currentConversationId);
+  } else {
+    queryParams.delete("conversationId");
+  }
+
+  const query = queryParams.toString();
+  const querySuffix = query ? `?${query}` : "";
+
+  const basePath = `/characters/${characterId}`;
+
+  const items: {
+    label: string;
+    href: string;
+    icon: IconName;
+    active: boolean;
+  }[] = [
     {
       label: "Chat",
       href: currentConversationId
-        ? `/characters/${characterId}/chat/${currentConversationId}`
-        : `/characters/${characterId}/chat`,
-      icon: "chat" as const,
-      active: /^\/characters\/[^/]+\/chat(?:\/|$)/.test(pathname),
+        ? `${basePath}/chat/${encodeURIComponent(currentConversationId)}`
+        : `${basePath}/chat${querySuffix}`,
+      icon: "chat",
+      active: pathname.startsWith(`${basePath}/chat`),
     },
     {
       label: "Memory",
-      href: `/characters/${characterId}/memory${query}`,
-      icon: "memory" as const,
-      active: pathname === `/characters/${characterId}/memory`,
+      href: `${basePath}/memory${querySuffix}`,
+      icon: "memory",
+      active: pathname === `${basePath}/memory`,
     },
     {
       label: "Info",
-      href: `/characters/${characterId}/info${query}`,
-      icon: "info" as const,
-      active: pathname === `/characters/${characterId}/info`,
+      href: `${basePath}/info${querySuffix}`,
+      icon: "info",
+      active: pathname === `${basePath}/info`,
     },
     {
       label: "History",
-      href: `/characters/${characterId}/history${query}`,
-      icon: "history" as const,
-      active: pathname === `/characters/${characterId}/history`,
+      href: `${basePath}/history${querySuffix}`,
+      icon: "history",
+      active: pathname === `${basePath}/history`,
     },
   ];
 
@@ -110,7 +139,7 @@ export function CharacterWorkspaceNav({
             href={item.href}
             aria-current={item.active ? "page" : undefined}
             className={cn(
-              "relative flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-xs font-semibold transition sm:px-5 sm:text-sm",
+              "relative flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-xs font-semibold transition-colors sm:px-5 sm:text-sm",
               item.active
                 ? "border-primary text-primary"
                 : "border-transparent text-muted hover:border-border hover:text-foreground",

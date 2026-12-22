@@ -1,3 +1,4 @@
+
 "use client";
 
 import Link from "next/link";
@@ -17,7 +18,6 @@ import {
   type GuestConversation,
 } from "@/lib/guest-chat";
 import type { Conversation } from "@/server/services/conversation-service";
-import { CharacterWorkspaceNav } from "@/components/character-workspace-nav";
 
 interface DisplayMessage {
   id: string;
@@ -29,10 +29,6 @@ interface DisplayMessage {
 type Rating = "like" | "dislike";
 
 type IconName =
-  | "back"
-  | "history"
-  | "info"
-  | "memory"
   | "more"
   | "trash"
   | "send"
@@ -51,26 +47,6 @@ function Icon({
   className?: string;
 }) {
   const paths = {
-    back: <path d="m15 18-6-6 6-6" />,
-    history: (
-      <>
-        <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" />
-        <path d="M3 3v5h5M12 7v5l3 2" />
-      </>
-    ),
-    info: (
-      <>
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 11v5M12 8h.01" />
-      </>
-    ),
-    memory: (
-      <>
-        <path d="M9 3a3 3 0 0 0-3 3 3 3 0 0 0-2 5.5A3.5 3.5 0 0 0 7 17h2V3Z" />
-        <path d="M15 3a3 3 0 0 1 3 3 3 3 0 0 1 2 5.5A3.5 3.5 0 0 1 17 17h-2V3Z" />
-        <path d="M9 7h2m2 0h2M9 12h2m2 0h2M9 17h2m2 0h2M12 3v18" />
-      </>
-    ),
     more: (
       <>
         <circle cx="5" cy="12" r="1" />
@@ -188,8 +164,6 @@ export function ChatWorkspace({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const memoryHref = `/characters/${characterId}/memory`;
-  const infoHref = `/characters/${characterId}/info`;
   const styleHref = `/characters/${characterId}/style`;
 
   // Reset the workspace when navigating to another conversation.
@@ -617,7 +591,8 @@ export function ChatWorkspace({
   }
 
   return (
-    <div className="fixed inset-0 z-[100] flex h-[100dvh] w-screen flex-col overflow-hidden bg-background">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      {/* Background decoration */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 overflow-hidden"
@@ -628,39 +603,9 @@ export function ChatWorkspace({
         <div className="absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.035)_1px,transparent_1px)] [background-size:28px_28px] opacity-30" />
       </div>
 
-      {/* Character header */}
-      <header className="relative z-30 flex min-h-[68px] shrink-0 items-center justify-between gap-3 px-3 sm:min-h-[76px] sm:px-6 lg:px-10">
-        <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-          <Link
-            href="/chats"
-            aria-label="Back to chats"
-            title="Back to chats"
-            className="flex size-10 shrink-0 items-center justify-center rounded-full border border-border/60 bg-surface/50 text-muted backdrop-blur-xl transition hover:border-primary/30 hover:bg-surface hover:text-foreground sm:size-11"
-          >
-            <Icon name="back" />
-          </Link>
-
-          <Link
-            href={infoHref}
-            className="group flex min-w-0 items-center gap-2.5 rounded-full transition sm:gap-3"
-          >
-            <div className="relative shrink-0">
-              <Avatar src={characterAvatarUrl} alt="" size="md" />
-              <span className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-background bg-emerald-400" />
-            </div>
-
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-semibold text-foreground transition group-hover:text-primary sm:text-base">
-                {characterName}
-              </span>
-              <span className="block truncate text-xs text-muted">
-                {characterTagline || "Character conversation"}
-              </span>
-            </span>
-          </Link>
-        </div>
-
-        <div className="relative flex shrink-0 items-center gap-1">
+      {/* Chat-specific options toolbar */}
+      <div className="relative z-30 flex shrink-0 items-center justify-end px-4 py-2 sm:px-8 lg:px-12">
+        <div className="relative">
           <button
             type="button"
             onClick={() => setMenuOpen((value) => !value)}
@@ -726,13 +671,7 @@ export function ChatWorkspace({
             </>
           )}
         </div>
-      </header>
-
-      {/* Character navigation */}
-      <CharacterWorkspaceNav
-        characterId={characterId}
-        conversationId={conversation.id}
-      />
+      </div>
 
       {/* Conversation */}
       <main className="relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth px-4 pb-8 pt-4 sm:px-8 sm:pt-6 lg:px-12">
