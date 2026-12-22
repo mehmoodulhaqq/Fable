@@ -8,6 +8,7 @@ import { ProfileSocial } from "@/features/profile/profile-social";
 import { ROUTES } from "@/lib/constants";
 import { getCurrentUser } from "@/server/security/authorization";
 import { getMyProfile } from "@/server/services/social-service";
+import { getMyCharactersCount } from "@/server/services/my-characters-service";
 
 export const instant = false;
 
@@ -22,7 +23,10 @@ export default async function OwnProfilePage() {
     return <GuestProfileView />;
   }
 
-  const profile = await getMyProfile();
+  const [profile, charactersCount] = await Promise.all([
+    getMyProfile(),
+    getMyCharactersCount(user.id),
+  ]);
 
   if (!profile) {
     return (
@@ -45,6 +49,10 @@ export default async function OwnProfilePage() {
     {
       label: "Following",
       value: profile.profile.followingCount,
+    },
+    {
+      label: "Characters",
+      value: charactersCount,
     },
   ];
 
@@ -137,15 +145,15 @@ export default async function OwnProfilePage() {
               </p>
             ) : (
               <p className="mt-6 text-sm italic text-muted">
-                You haven't added a profile description yet.
+                You haven&apos;t added a profile description yet.
               </p>
             )}
 
-            <div className="mt-7 grid grid-cols-2 gap-3 border-t border-border/70 pt-6">
+            <div className="mt-7 grid grid-cols-3 gap-3 border-t border-border/70 pt-6">
               {stats.map((stat) => (
                 <div
                   key={stat.label}
-                  className="rounded-2xl border border-border/60 bg-surface-raised/60 p-4"
+                  className="rounded-2xl border border-border/60 bg-surface-raised/60 p-3 sm:p-4"
                 >
                   <p className="text-2xl font-bold tabular-nums sm:text-3xl">
                     {stat.value}

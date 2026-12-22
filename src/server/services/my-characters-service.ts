@@ -49,3 +49,36 @@ export async function getMyCharacters(
     return [];
   }
 }
+
+/**
+ * Retrieves the total number of characters created by a user.
+ *
+ * Includes both public and private characters.
+ * Uses a lightweight count query instead of fetching character data.
+ */
+export async function getMyCharactersCount(
+  userId: string,
+): Promise<number> {
+  if (!userId || !isSupabaseConfigured()) {
+    return 0;
+  }
+
+  try {
+    const supabase = await createClient();
+
+    const { count, error } = await supabase
+      .from("characters")
+      .select("id", { count: "exact", head: true })
+      .eq("creator_id", userId);
+
+    if (error) {
+      console.error("Could not count your characters", error);
+      return 0;
+    }
+
+    return count ?? 0;
+  } catch (error) {
+    console.error("Could not retrieve your character count", error);
+    return 0;
+  }
+}
