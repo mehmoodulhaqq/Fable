@@ -1,3 +1,4 @@
+
 "use client";
 
 import type { ReactNode } from "react";
@@ -11,7 +12,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
   const isCharacterWorkspaceRoute =
-    /^\/characters\/[^/]+\/(?:chat\/[^/]+|memory|info|history|style)$/.test(
+    /^\/characters\/[^/]+\/(?:chat(?:\/[^/]+)?|memory|info|history|style)$/.test(
       pathname,
     );
 
@@ -41,7 +42,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <main
           id="main-content"
-          className="min-w-0 flex-1 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-5 sm:pb-8 sm:pt-6"
+          className="min-w-0 flex-1 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-3 sm:pb-8 sm:pt-4"
         >
           <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">
             {children}

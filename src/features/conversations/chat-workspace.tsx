@@ -201,9 +201,22 @@ export function ChatWorkspace({
 
         ensureGuestCookie(activeSessionId);
 
+        const availableGreetings = starters.filter(
+          (starter) =>
+            typeof starter === "string" && starter.trim().length > 0,
+        );
+
+        const openingGreeting =
+          availableGreetings.length > 0
+            ? availableGreetings[
+                Math.floor(Math.random() * availableGreetings.length)
+              ].trim()
+            : "";
+
         const newConversation = createGuestConversation(
           activeSessionId,
           characterId,
+          openingGreeting,
         );
 
         newConversationId = newConversation.id;
@@ -267,6 +280,7 @@ export function ChatWorkspace({
     router,
     sending,
     sessionId,
+    starters,
   ]);
 
   // Connect the shared header menu to the existing chat actions.
@@ -292,7 +306,6 @@ export function ChatWorkspace({
     text: string,
     uptoIndex?: number,
     retryMessageId?: string,
-    isGreeting = false,
   ) {
     if (!text.trim() || sending || creatingConversation) return;
 
@@ -313,13 +326,7 @@ export function ChatWorkspace({
     const streamingMessageId = `streaming-${Date.now()}`;
     const previousMessages = messages;
 
-    // Greetings should not appear as user messages.
-    // Normal messages and retries retain their existing behavior.
-    if (isGreeting) {
-      setMessages(baseMessages);
-    } else {
-      setMessages([...baseMessages, optimisticMessage]);
-    }
+    setMessages([...baseMessages, optimisticMessage]);
 
     try {
       const body: Record<string, unknown> = {
@@ -327,10 +334,6 @@ export function ChatWorkspace({
         message: text.trim(),
         conversationId: conversation.id,
       };
-
-      if (isGreeting) {
-        body.greeting = true;
-      }
 
       if (retryMessageId) {
         body.retryMessageId = retryMessageId;
@@ -665,9 +668,7 @@ export function ChatWorkspace({
                     key={starter}
                     type="button"
                     disabled={sending || creatingConversation}
-                    onClick={() =>
-                      void sendMessage(starter, undefined, undefined, true)
-                    }
+                    onClick={() => setDraft(starter)}
                     className="group flex min-h-[76px] items-center justify-between gap-4 rounded-2xl border border-border/70 bg-surface/40 px-5 py-4 text-left text-sm leading-6 text-foreground backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-surface/80 hover:shadow-lg hover:shadow-primary/5 disabled:opacity-50 sm:px-6"
                   >
                     <span className="flex min-w-0 items-center gap-4">

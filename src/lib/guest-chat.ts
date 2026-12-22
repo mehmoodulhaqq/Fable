@@ -1,3 +1,4 @@
+
 "use client";
 
 /**
@@ -98,11 +99,16 @@ function chatsKey(sessionId: string): string {
   return `${CHATS_PREFIX}${sessionId}`;
 }
 
-function isConversation(value: unknown, sessionId: string): value is GuestConversation {
+function isConversation(
+  value: unknown,
+  sessionId: string,
+): value is GuestConversation {
   if (!value || typeof value !== "object") {
     return false;
   }
+
   const conv = value as Partial<GuestConversation>;
+
   return (
     typeof conv.id === "string" &&
     typeof conv.characterId === "string" &&
@@ -112,21 +118,30 @@ function isConversation(value: unknown, sessionId: string): value is GuestConver
 }
 
 /** List all guest conversations that belong to this session. */
-export function listGuestConversations(sessionId: string): GuestConversation[] {
+export function listGuestConversations(
+  sessionId: string,
+): GuestConversation[] {
   if (typeof window === "undefined" || !sessionId) {
     return [];
   }
 
   try {
     const raw = window.localStorage.getItem(chatsKey(sessionId));
+
     if (!raw) {
       return [];
     }
+
     const parsed: unknown = JSON.parse(raw);
+
     if (!Array.isArray(parsed)) {
       return [];
     }
-    return parsed.filter((item): item is GuestConversation => isConversation(item, sessionId));
+
+    return parsed.filter(
+      (item): item is GuestConversation =>
+        isConversation(item, sessionId),
+    );
   } catch {
     return [];
   }
@@ -138,29 +153,43 @@ export function getGuestConversation(
   conversationId: string,
 ): GuestConversation | null {
   return (
-    listGuestConversations(sessionId).find((conv) => conv.id === conversationId) ?? null
+    listGuestConversations(sessionId).find(
+      (conv) => conv.id === conversationId,
+    ) ?? null
   );
 }
 
-function persistAll(sessionId: string, conversations: GuestConversation[]): void {
+function persistAll(
+  sessionId: string,
+  conversations: GuestConversation[],
+): void {
   if (typeof window === "undefined" || !sessionId) {
     return;
   }
+
   try {
-    window.localStorage.setItem(chatsKey(sessionId), JSON.stringify(conversations));
+    window.localStorage.setItem(
+      chatsKey(sessionId),
+      JSON.stringify(conversations),
+    );
   } catch {
     // Storage may be unavailable (private mode / quota); chat continues in memory.
   }
 }
 
 /** Insert or replace a guest conversation. */
-export function saveGuestConversation(sessionId: string, conversation: GuestConversation): void {
+export function saveGuestConversation(
+  sessionId: string,
+  conversation: GuestConversation,
+): void {
   if (!sessionId || conversation.guestSessionId !== sessionId) {
     return;
   }
+
   const conversations = listGuestConversations(sessionId).filter(
     (conv) => conv.id !== conversation.id,
   );
+
   conversations.unshift(conversation);
   persistAll(sessionId, conversations);
 }
@@ -169,27 +198,53 @@ export function saveGuestConversation(sessionId: string, conversation: GuestConv
 export function createGuestConversation(
   sessionId: string,
   characterId: string,
+  openingGreeting = "",
 ): GuestConversation {
   const now = new Date().toISOString();
+
+  const greeting = openingGreeting.trim();
+
+  const messages: GuestMessage[] = greeting
+    ? [
+        {
+          id:
+            typeof crypto !== "undefined" && "randomUUID" in crypto
+              ? crypto.randomUUID()
+              : `message-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          role: "assistant",
+          content: greeting,
+          createdAt: now,
+        },
+      ]
+    : [];
+
   const conversation: GuestConversation = {
-    id: typeof crypto !== "undefined" && "randomUUID" in crypto
-      ? crypto.randomUUID()
-      : `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    id:
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     characterId,
     guestSessionId: sessionId,
-    messages: [],
+    messages,
     startedAt: now,
     updatedAt: now,
   };
+
   saveGuestConversation(sessionId, conversation);
+
   return conversation;
 }
 
 /** Delete a guest conversation owned by this session. */
-export function deleteGuestConversation(sessionId: string, conversationId: string): void {
+export function deleteGuestConversation(
+  sessionId: string,
+  conversationId: string,
+): void {
   persistAll(
     sessionId,
-    listGuestConversations(sessionId).filter((conv) => conv.id !== conversationId),
+    listGuestConversations(sessionId).filter(
+      (conv) => conv.id !== conversationId,
+    ),
   );
 }
 
@@ -198,8 +253,10 @@ export function clearGuestChatData(): void {
   if (typeof window === "undefined") {
     return;
   }
+
   try {
     const sessionId = window.localStorage.getItem(SESSION_KEY);
+
     if (sessionId) {
       window.localStorage.removeItem(chatsKey(sessionId));
     }

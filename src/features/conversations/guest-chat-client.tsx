@@ -1,3 +1,4 @@
+
 "use client";
 
 import Link from "next/link";
@@ -20,9 +21,11 @@ import {
 export function GuestChatStart({
   characterId,
   prompt = "",
+  greeting = "",
 }: {
   characterId: string;
   prompt?: string;
+  greeting?: string;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -49,6 +52,7 @@ export function GuestChatStart({
         const conversation = createGuestConversation(
           sessionId,
           characterId,
+          greeting,
         );
 
         if (!cancelled) {
@@ -72,7 +76,7 @@ export function GuestChatStart({
     return () => {
       cancelled = true;
     };
-  }, [characterId, prompt, router]);
+  }, [characterId, greeting, prompt, router]);
 
   if (error) {
     return (

@@ -1,9 +1,10 @@
+
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { EmptyState } from "@/components/feedback-states";
 import { GuestHistoryList } from "@/features/conversations/guest-chat-client";
+import { HistoryConversationList } from "@/features/conversations/history-conversation-list";
 import { getCurrentUser } from "@/server/security/authorization";
 import { listConversationSummariesForCharacter } from "@/server/services/conversation-service";
 
@@ -91,85 +92,10 @@ export default async function HistoryPage({
           </div>
         </header>
 
-        {conversations.length === 0 ? (
-          <div className="rounded-3xl border border-border/70 bg-surface/60 px-4 py-12 shadow-lg shadow-black/5 sm:px-8 sm:py-16">
-            <EmptyState
-              title="No conversations yet"
-              description="Conversations with this character will appear here."
-            />
-          </div>
-        ) : (
-          <section aria-label="Past conversations">
-            <div className="mb-4 flex items-center gap-2">
-              <span className="size-2 rounded-full bg-primary" />
-              <h2 className="text-sm font-semibold">
-                Recent conversations
-              </h2>
-            </div>
-
-            <ul className="grid gap-3">
-              {conversations.map((conversation, index) => (
-                <li key={conversation.id}>
-                  <Link
-                    href={`/characters/${characterId}/chat/${conversation.id}`}
-                    className="group flex min-w-0 items-center gap-4 rounded-2xl border border-border/70 bg-surface/75 p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-surface-raised hover:shadow-lg hover:shadow-primary/5 sm:p-5"
-                  >
-                    <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-background text-muted transition-colors group-hover:border-primary/20 group-hover:bg-primary/10 group-hover:text-primary">
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        className="size-5"
-                        aria-hidden="true"
-                      >
-                        <path
-                          d="M8 10h8M8 14h5m-8 6 2.5-3H17a3 3 0 0 0 3-3V6a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v11a3 3 0 0 0 1 3Z"
-                          stroke="currentColor"
-                          strokeWidth="1.6"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    </span>
-
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-foreground">
-                        Conversation {conversations.length - index}
-                      </span>
-
-                      <span className="mt-1 block text-xs text-muted">
-                        {conversation.messageCount}{" "}
-                        {conversation.messageCount === 1
-                          ? "message"
-                          : "messages"}
-                        <span className="mx-2 text-border">•</span>
-                        {new Date(
-                          conversation.startedAt,
-                        ).toLocaleDateString()}
-                      </span>
-                    </span>
-
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted transition-all group-hover:translate-x-0.5 group-hover:text-primary">
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        className="size-4"
-                        aria-hidden="true"
-                      >
-                        <path
-                          d="m9 18 6-6-6-6"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+        <HistoryConversationList
+          characterId={characterId}
+          conversations={conversations}
+        />
       </div>
     </main>
   );

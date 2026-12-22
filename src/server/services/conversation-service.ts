@@ -298,6 +298,7 @@ export async function getConversation(
 export async function ensureConversationForCharacter(
   userId: string,
   characterId: string,
+  openingGreeting = "",
 ): Promise<Conversation> {
   const supabase = await createClient();
 
@@ -312,6 +313,8 @@ export async function ensureConversationForCharacter(
 
   if (findError) throw findError;
 
+  // Existing conversations are returned unchanged.
+  // Opening greetings are only added to newly created conversations.
   if (existing) {
     const conversation = await loadConversation(userId, existing.id);
 
@@ -335,6 +338,12 @@ export async function ensureConversationForCharacter(
     throw error ?? new Error("Could not create the conversation.");
   }
 
+  const greeting = openingGreeting.trim();
+
+  if (greeting) {
+    await addAssistantMessage(created.id, greeting);
+  }
+
   const conversation = await loadConversation(userId, created.id);
 
   if (!conversation) {
@@ -347,6 +356,7 @@ export async function ensureConversationForCharacter(
 export async function createConversationForCharacter(
   userId: string,
   characterId: string,
+  openingGreeting = "",
 ): Promise<Conversation> {
   const supabase = await createClient();
 
@@ -361,6 +371,12 @@ export async function createConversationForCharacter(
 
   if (error || !created) {
     throw error ?? new Error("Could not create the conversation.");
+  }
+
+  const greeting = openingGreeting.trim();
+
+  if (greeting) {
+    await addAssistantMessage(created.id, greeting);
   }
 
   const conversation = await loadConversation(userId, created.id);

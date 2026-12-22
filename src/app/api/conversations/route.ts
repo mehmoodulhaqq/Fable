@@ -1,3 +1,4 @@
+
 import { NextResponse } from "next/server";
 
 import {
@@ -71,10 +72,24 @@ export async function POST(request: Request) {
       );
     }
 
-    // Always create a fresh conversation.
+    // Select one configured opening greeting at random.
+    const greetings = Array.isArray(character.greetings)
+      ? character.greetings.filter(
+          (item): item is string =>
+            typeof item === "string" && item.trim().length > 0,
+        )
+      : [];
+
+    const openingGreeting =
+      greetings.length > 0
+        ? greetings[Math.floor(Math.random() * greetings.length)]
+        : "";
+
+    // Always create a fresh conversation and persist its greeting.
     const conversation = await createConversationForCharacter(
       user.id,
       characterId,
+      openingGreeting,
     );
 
     return NextResponse.json(

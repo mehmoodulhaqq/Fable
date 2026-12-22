@@ -1,8 +1,9 @@
+
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { Avatar } from "@/components/avatar";
 import { GuestChatsList } from "@/features/conversations/guest-chat-client";
+import { ChatsListClient } from "@/features/conversations/chats-list-client";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/server/security/authorization";
 import { getDiscoveryCharacters } from "@/server/services/discovery-service";
@@ -57,7 +58,6 @@ export default async function ChatsPage() {
 
   const conversations = await listConversationSummariesForUser(user.id);
 
-  // Group conversations so each character appears only once.
   const conversationsByCharacter = new Map<
     string,
     typeof conversations
@@ -178,73 +178,16 @@ export default async function ChatsPage() {
             </span>
           </div>
 
-          <ul className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border bg-surface">
-            {characterGroups.map((group) => {
-              const characterName =
-                characterNames.get(group.characterId) ?? "A character";
-
-              const latestConversation = group.latestConversation;
-
-              const messagePreview = latestConversation.latestMessage
-                ? latestConversation.latestMessage
-                    .replace(/\s+/g, " ")
-                    .trim()
-                : "Start a new conversation";
-
-              return (
-                <li key={group.characterId}>
-                  <Link
-                    href={`/characters/${group.characterId}/history`}
-                    className="group flex items-center gap-3 px-4 py-4 transition-colors hover:bg-surface-raised sm:gap-4 sm:px-5 sm:py-5"
-                  >
-                    <div className="relative shrink-0">
-                      <Avatar
-                        src={characterAvatars.get(group.characterId)}
-                        alt={characterName}
-                        size="lg"
-                      />
-
-                      <span className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-surface bg-emerald-500" />
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="truncate text-sm font-semibold text-foreground transition-colors group-hover:text-primary sm:text-base">
-                          {characterName}
-                        </h3>
-
-                        <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary">
-                          {group.conversationCount}{" "}
-                          {group.conversationCount === 1
-                            ? "conversation"
-                            : "conversations"}
-                        </span>
-                      </div>
-
-                      <p className="line-clamp-1 text-xs leading-5 text-muted sm:text-sm">
-                        {messagePreview}
-                      </p>
-                    </div>
-
-                    <div className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted transition-all group-hover:bg-primary/10 group-hover:text-primary">
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        className="size-5"
-                        stroke="currentColor"
-                        strokeWidth="1.8"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="m9 18 6-6-6-6" />
-                      </svg>
-                    </div>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+          <ChatsListClient
+            chats={characterGroups.map((group) => ({
+              characterId: group.characterId,
+              characterName:
+                characterNames.get(group.characterId) ?? "A character",
+              avatarUrl: characterAvatars.get(group.characterId) ?? null,
+              latestMessage: group.latestConversation.latestMessage,
+              conversationCount: group.conversationCount,
+            }))}
+          />
         </section>
       )}
     </main>
