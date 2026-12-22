@@ -22,6 +22,11 @@ import {
   type ConversationTurn,
 } from "@/server/ai/context-manager";
 import { buildPrompt } from "@/server/ai/prompt-builder";
+import { extractMemoriesFromExchange } from "@/server/ai/memory-extraction-service";
+import {
+  addMemory,
+  listMemoriesForCharacter,
+} from "@/server/services/memory-service";
 import {
   AuthorizationError,
   getCurrentUser,
@@ -31,12 +36,19 @@ import {
 const MAX_MESSAGE_LENGTH = 4000;
 const GUEST_COOKIE = "fable_guest_session";
 const MAX_HISTORY_TURNS = 40;
+const MAX_CONTEXT_MEMORIES = 4;
 
 interface IncomingMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   createdAt: string;
+}
+
+interface SavedMemory {
+  id: string;
+  kind: "preference" | "event" | "backstory";
+  content: string;
 }
 
 function errorResponse(error: unknown) {
@@ -118,6 +130,99 @@ function toTurns(
     role: message.role,
     content: message.content,
   }));
+}
+
+function normalizeMemoryContent(content: string): string {
+  return content
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function getWords(value: string): Set<string> {
+  const ignoredWords = new Set([
+    "about",
+    "after",
+    "again",
+    "also",
+    "because",
+    "been",
+    "being",
+    "could",
+    "does",
+    "doing",
+    "from",
+    "have",
+    "here",
+    "into",
+    "just",
+    "like",
+    "more",
+    "most",
+    "only",
+    "other",
+    "really",
+    "some",
+    "such",
+    "than",
+    "that",
+    "their",
+    "them",
+    "then",
+    "there",
+    "these",
+    "they",
+    "this",
+    "those",
+    "through",
+    "very",
+    "want",
+    "what",
+    "when",
+    "where",
+    "which",
+    "while",
+    "with",
+    "would",
+    "your",
+  ]);
+
+  return new Set(
+    normalizeMemoryContent(value)
+      .split(" ")
+      .filter((word) => word.length > 2 && !ignoredWords.has(word)),
+  );
+}
+
+function selectRelevantMemories(
+  memories: SavedMemory[],
+  message: string,
+): SavedMemory[] {
+  const messageWords = getWords(message);
+
+  if (messageWords.size === 0) {
+    return [];
+  }
+
+  return memories
+    .map((memory) => {
+      const memoryWords = getWords(memory.content);
+
+      let score = 0;
+
+      for (const word of memoryWords) {
+        if (messageWords.has(word)) {
+          score++;
+        }
+      }
+
+      return { memory, score };
+    })
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_CONTEXT_MEMORIES)
+    .map((item) => item.memory);
 }
 
 function createTimingTracker() {
@@ -422,6 +527,33 @@ export async function POST(request: Request) {
 
     timing.mark("conversationLoadMs", stageStartedAt);
 
+    // Load this user's memories for this character only.
+    // Memory retrieval must never affect guest conversations.
+    let savedMemories: SavedMemory[] = [];
+
+    if (!isGuest && user) {
+      stageStartedAt = timing.startStage();
+
+      try {
+        const memories = await listMemoriesForCharacter(characterId);
+
+        savedMemories = memories.map((memory) => ({
+          id: memory.id,
+          kind: memory.kind,
+          content: memory.content,
+        }));
+      } catch (error) {
+        console.error("Could not retrieve character memories", error);
+      }
+
+      timing.mark("memoryRetrievalMs", stageStartedAt);
+    }
+
+    const relevantMemories = selectRelevantMemories(
+      savedMemories,
+      trimmedMessage,
+    );
+
     // Retrieve roleplay details on the server, separately from
     // the public character profile.
     stageStartedAt = timing.startStage();
@@ -446,7 +578,11 @@ export async function POST(request: Request) {
     const speakingStyle = promptDetails?.speakingStyle ?? "";
 
     stageStartedAt = timing.startStage();
-    const context = buildContext({ turns: previousTurns });
+
+    const context = buildContext({
+      turns: previousTurns,
+      memories: relevantMemories,
+    });
 
     const prompt = buildPrompt({
       definition,
@@ -454,6 +590,7 @@ export async function POST(request: Request) {
       message: trimmedMessage,
       context,
     });
+
     timing.mark("promptBuildMs", stageStartedAt);
 
     // Starter prompts are instructions for the character's first
@@ -603,10 +740,60 @@ export async function POST(request: Request) {
         ),
       });
 
+      // Send the completed conversation before starting memory
+      // extraction, so the user does not wait for the extraction.
       send({
         type: "done",
         conversation: finalConversation,
       });
+
+      // Do not extract memories from starter greetings.
+      if (userMessage) {
+        try {
+          const candidates = await extractMemoriesFromExchange({
+            userMessage: trimmedMessage,
+            assistantMessage: reply,
+            existingMemories: savedMemories.map((memory) => ({
+              kind: memory.kind,
+              content: memory.content,
+            })),
+          });
+
+          const existingContent = new Set(
+            savedMemories.map((memory) =>
+              normalizeMemoryContent(memory.content),
+            ),
+          );
+
+          for (const candidate of candidates) {
+            const normalizedContent = normalizeMemoryContent(
+              candidate.content,
+            );
+
+            if (
+              !normalizedContent ||
+              existingContent.has(normalizedContent)
+            ) {
+              continue;
+            }
+
+            try {
+              await addMemory(
+                characterId,
+                candidate.kind,
+                candidate.content,
+              );
+
+              existingContent.add(normalizedContent);
+            } catch (error) {
+              console.error("Could not save extracted memory", error);
+            }
+          }
+        } catch (error) {
+          // Memory extraction is optional and must not fail a chat.
+          console.error("Memory extraction failed", error);
+        }
+      }
     });
   } catch (error) {
     timing.log();

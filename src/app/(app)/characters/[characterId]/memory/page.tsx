@@ -1,7 +1,8 @@
+
 import type { Metadata } from "next";
 
-import { EmptyState } from "@/components/feedback-states";
 import { SignInPrompt } from "@/features/auth/sign-in-prompt";
+import { MemoryManager } from "@/components/memory-manager";
 import { getCurrentUser } from "@/server/security/authorization";
 import { listMemoriesForCharacter } from "@/server/services/memory-service";
 
@@ -24,7 +25,7 @@ export default async function MemoryPage({
         <div className="mx-auto w-full max-w-5xl">
           <SignInPrompt
             title="Memories"
-            description="Memory cards are saved to your account. Sign in with Google to see what this character remembers — your guest chats move with you too."
+            description="Your saved memories belong to your account. Sign in to view, add, and manage what this character remembers."
           />
         </div>
       </main>
@@ -49,67 +50,15 @@ export default async function MemoryPage({
           </h1>
 
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted sm:text-base">
-            A collection of things remembered about this character from your
-            conversations and saved memories.
+            Important details remembered about this character over time.
+            Manage what is remembered and add details yourself.
           </p>
         </header>
 
-        {memories.length === 0 ? (
-          <div className="rounded-3xl border border-border/70 bg-surface/60 px-4 py-12 shadow-lg shadow-black/5 sm:px-8 sm:py-16">
-            <EmptyState
-              title="No memories yet"
-              description="Memories are saved about this character from chats and by you."
-            />
-          </div>
-        ) : (
-          <section aria-label="Saved memories">
-            <div className="mb-5 flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold tracking-tight">
-                  Remembered details
-                </h2>
-
-                <p className="mt-1 text-sm text-muted">
-                  Information collected over time.
-                </p>
-              </div>
-
-              <span className="rounded-full border border-border bg-surface px-4 py-2 text-xs font-semibold text-muted">
-                <span className="text-foreground tabular-nums">
-                  {memories.length}
-                </span>{" "}
-                {memories.length === 1 ? "memory" : "memories"}
-              </span>
-            </div>
-
-            <ul className="grid gap-3 sm:gap-4">
-              {memories.map((memory, index) => (
-                <li
-                  key={memory.id}
-                  className="group relative overflow-hidden rounded-2xl border border-border/70 bg-surface/75 p-5 shadow-lg shadow-black/5 backdrop-blur-sm transition-all duration-200 hover:border-primary/30 hover:shadow-primary/5 sm:p-6"
-                >
-                  <div className="absolute bottom-0 left-0 top-0 w-1 bg-linear-to-b from-primary/70 to-accent/50 opacity-60 transition-opacity group-hover:opacity-100" />
-
-                  <div className="flex min-w-0 items-start gap-4">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-sm font-semibold text-primary">
-                      {String(index + 1).padStart(2, "0")}
-                    </span>
-
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">
-                        {memory.kind}
-                      </p>
-
-                      <p className="mt-2 whitespace-pre-line text-sm leading-7 text-foreground/90 sm:text-base">
-                        {memory.content}
-                      </p>
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+        <MemoryManager
+          characterId={characterId}
+          initialMemories={memories}
+        />
       </div>
     </main>
   );

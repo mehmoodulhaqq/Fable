@@ -1,3 +1,4 @@
+
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/server/security/authorization";
 
@@ -13,21 +14,16 @@ export interface Memory {
   updatedAt: string;
 }
 
-export async function listMemoriesForCharacter(
-  characterId: string,
-): Promise<Memory[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("memories")
-    .select("id, character_id, user_id, kind, content, created_at, updated_at")
-    .eq("character_id", characterId)
-    .order("created_at", { ascending: true });
-
-  if (error) {
-    throw error;
-  }
-
-  return (data ?? []).map((memory) => ({
+function mapMemory(memory: {
+  id: string;
+  character_id: string;
+  user_id: string | null;
+  kind: string;
+  content: string;
+  created_at: string;
+  updated_at: string;
+}): Memory {
+  return {
     id: memory.id,
     characterId: memory.character_id,
     userId: memory.user_id,
@@ -35,7 +31,45 @@ export async function listMemoriesForCharacter(
     content: memory.content,
     createdAt: memory.created_at,
     updatedAt: memory.updated_at,
-  }));
+  };
+}
+
+const MEMORY_SELECT =
+  "id, character_id, user_id, kind, content, created_at, updated_at";
+
+function validateMemoryContent(content: string): string {
+  const trimmedContent = content.trim();
+
+  if (!trimmedContent) {
+    throw new Error("Memory content cannot be empty.");
+  }
+
+  return trimmedContent;
+}
+
+export async function listMemoriesForCharacter(
+  characterId: string,
+): Promise<Memory[]> {
+  const user = await getCurrentUser().catch(() => null);
+
+  if (!user) {
+    return [];
+  }
+
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("memories")
+    .select(MEMORY_SELECT)
+    .eq("character_id", characterId)
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    throw error;
+  }
+
+  return (data ?? []).map(mapMemory);
 }
 
 export async function addMemory(
@@ -43,30 +77,65 @@ export async function addMemory(
   kind: MemoryKind,
   content: string,
 ): Promise<Memory> {
+  const user = await getCurrentUser().catch(() => null);
+
+  if (!user) {
+    throw new Error("You must be signed in to save memories.");
+  }
+
+  const trimmedContent = validateMemoryContent(content);
+
   const supabase = await createClient();
+
   const { data, error } = await supabase
     .from("memories")
     .insert({
       character_id: characterId,
+      user_id: user.id,
       kind,
-      content,
+      content: trimmedContent,
     })
-    .select("id, character_id, user_id, kind, content, created_at, updated_at")
+    .select(MEMORY_SELECT)
     .single();
 
   if (error || !data) {
     throw error ?? new Error("Could not add the memory.");
   }
 
-  return {
-    id: data.id,
-    characterId: data.character_id,
-    userId: data.user_id,
-    kind: data.kind as MemoryKind,
-    content: data.content,
-    createdAt: data.created_at,
-    updatedAt: data.updated_at,
-  };
+  return mapMemory(data);
+}
+
+export async function updateMemory(
+  memoryId: string,
+  kind: MemoryKind,
+  content: string,
+): Promise<Memory | null> {
+  const user = await getCurrentUser().catch(() => null);
+
+  if (!user) {
+    throw new Error("You must be signed in to edit memories.");
+  }
+
+  const trimmedContent = validateMemoryContent(content);
+
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("memories")
+    .update({
+      kind,
+      content: trimmedContent,
+    })
+    .eq("id", memoryId)
+    .eq("user_id", user.id)
+    .select(MEMORY_SELECT)
+    .maybeSingle();
+
+  if (error) {
+    throw error;
+  }
+
+  return data ? mapMemory(data) : null;
 }
 
 export async function deleteMemory(memoryId: string): Promise<boolean> {
@@ -77,6 +146,7 @@ export async function deleteMemory(memoryId: string): Promise<boolean> {
   }
 
   const supabase = await createClient();
+
   const { data, error } = await supabase
     .from("memories")
     .delete()
