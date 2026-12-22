@@ -28,17 +28,28 @@ function getSection(pathname: string): WorkspaceSection {
 }
 
 function getChatHref(pathname: string, characterId: string) {
+  const escapedCharacterId = characterId.replace(
+    /[.*+?^${}()|[\]\\]/g,
+    "\\$&",
+  );
+
   const conversationMatch = pathname.match(
-    new RegExp(
-      `/characters/${characterId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/chat/([^/]+)`,
-    ),
+    new RegExp(`/characters/${escapedCharacterId}/chat/([^/]+)`),
   );
 
   if (conversationMatch?.[1]) {
-    return `/characters/${characterId}/chat/${conversationMatch[1]}`;
+    let conversationId = conversationMatch[1];
+
+    try {
+      conversationId = decodeURIComponent(conversationId);
+    } catch {
+      // Keep the original segment if it is malformed.
+    }
+
+    return `/characters/${encodeURIComponent(characterId)}/chat/${encodeURIComponent(conversationId)}`;
   }
 
-  return `/characters/${characterId}/chat`;
+  return `/characters/${encodeURIComponent(characterId)}/chat`;
 }
 
 export function CharacterWorkspaceShell({
@@ -62,23 +73,21 @@ export function CharacterWorkspaceShell({
       const query = searchParams.toString();
       const querySuffix = query ? `?${query}` : "";
 
-      let href: string;
+      const href =
+        section === "chat"
+          ? `${getChatHref(pathname, characterId)}${querySuffix}`
+          : `/characters/${encodeURIComponent(characterId)}/${section}${querySuffix}`;
 
-      if (section === "chat") {
-        href = getChatHref(pathname, characterId);
-      } else {
-        href = `/characters/${characterId}/${section}${querySuffix}`;
-      }
-
-      router.push(href);
+      router.replace(href, { scroll: false });
     },
     [characterId, currentSection, pathname, router, searchParams],
   );
 
   const handleTouchStart = (event: TouchEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement;
+    const target = event.target;
 
     if (
+      target instanceof Element &&
       target.closest(
         "input, textarea, select, button, a, [contenteditable='true'], [data-no-swipe]",
       )
@@ -111,8 +120,10 @@ export function CharacterWorkspaceShell({
     touchStartX.current = null;
     touchStartY.current = null;
 
-    // Ignore vertical scrolling and small accidental movements.
-    if (Math.abs(deltaX) < 75 || Math.abs(deltaX) < Math.abs(deltaY) * 1.25) {
+    if (
+      Math.abs(deltaX) < 75 ||
+      Math.abs(deltaX) < Math.abs(deltaY) * 1.25
+    ) {
       return;
     }
 
@@ -123,42 +134,21 @@ export function CharacterWorkspaceShell({
     }
   };
 
+  const handleTouchCancel = () => {
+    touchStartX.current = null;
+    touchStartY.current = null;
+  };
+
   return (
     <div
       className="flex min-h-0 flex-1 flex-col overflow-hidden"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
     >
-      <div
-        key={pathname}
-        className="workspace-section-enter flex min-h-0 flex-1 flex-col overflow-hidden"
-      >
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {children}
       </div>
-
-      <style jsx>{`
-        .workspace-section-enter {
-          animation: workspace-enter 220ms ease-out;
-        }
-
-        @keyframes workspace-enter {
-          from {
-            opacity: 0.65;
-            transform: translateX(10px);
-          }
-
-          to {
-            opacity: 1;
-            transform: translateX(0);
-          }
-        }
-
-        @media (prefers-reduced-motion: reduce) {
-          .workspace-section-enter {
-            animation: none;
-          }
-        }
-      `}</style>
     </div>
   );
 }

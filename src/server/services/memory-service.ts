@@ -1,4 +1,3 @@
-
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/server/security/authorization";
 
@@ -47,12 +46,20 @@ function validateMemoryContent(content: string): string {
   return trimmedContent;
 }
 
-export async function listMemoriesForCharacter(
+/**
+ * Lists memories for a character and an already-authenticated user.
+ *
+ * The chat route can use this function directly because it has
+ * already authenticated the user. This avoids repeating the
+ * authentication lookup during chat preparation.
+ *
+ * User scoping is still enforced by the database query.
+ */
+export async function listMemoriesForCharacterForUser(
   characterId: string,
+  userId: string,
 ): Promise<Memory[]> {
-  const user = await getCurrentUser().catch(() => null);
-
-  if (!user) {
+  if (!userId) {
     return [];
   }
 
@@ -62,7 +69,7 @@ export async function listMemoriesForCharacter(
     .from("memories")
     .select(MEMORY_SELECT)
     .eq("character_id", characterId)
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .order("created_at", { ascending: true });
 
   if (error) {
@@ -70,6 +77,23 @@ export async function listMemoriesForCharacter(
   }
 
   return (data ?? []).map(mapMemory);
+}
+
+/**
+ * Existing authenticated-user helper.
+ *
+ * Kept for existing callers so their behavior does not change.
+ */
+export async function listMemoriesForCharacter(
+  characterId: string,
+): Promise<Memory[]> {
+  const user = await getCurrentUser().catch(() => null);
+
+  if (!user) {
+    return [];
+  }
+
+  return listMemoriesForCharacterForUser(characterId, user.id);
 }
 
 export async function addMemory(

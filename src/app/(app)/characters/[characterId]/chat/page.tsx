@@ -17,19 +17,23 @@ export default async function StartChatPage({
   params,
   searchParams,
 }: PageProps<"/characters/[characterId]/chat">) {
-  const { characterId } = await params;
-  const query = await searchParams;
+  const [{ characterId }, query] = await Promise.all([
+    params,
+    searchParams,
+  ]);
 
   const prompt =
     typeof query.prompt === "string" ? query.prompt.slice(0, 4000) : "";
 
-  const character = await getCharacterProfile(characterId);
+  // Character lookup and authentication do not depend on each other.
+  const [character, user] = await Promise.all([
+    getCharacterProfile(characterId),
+    getCurrentUser().catch(() => null),
+  ]);
 
   if (!character) {
     notFound();
   }
-
-  const user = await getCurrentUser().catch(() => null);
 
   if (user) {
     const conversation = await ensureConversationForCharacter(
@@ -42,7 +46,7 @@ export default async function StartChatPage({
       : "";
 
     redirect(
-      `/characters/${characterId}/chat/${conversation.id}${queryString}`,
+      `/characters/${encodeURIComponent(characterId)}/chat/${encodeURIComponent(conversation.id)}${queryString}`,
     );
   }
 

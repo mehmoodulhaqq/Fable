@@ -1,3 +1,4 @@
+
 import { createClient } from "@/lib/supabase/server";
 
 export interface ConversationMessage {
@@ -75,11 +76,18 @@ function mapConversationSummary(
   };
 }
 
+function mapConversationRow(row: ConversationRow): Conversation {
+  return {
+    id: row.id,
+    characterId: row.character_id,
+    startedAt: row.started_at,
+    updatedAt: row.updated_at,
+    messages: [],
+  };
+}
+
 /**
  * Loads lightweight conversation data for list pages.
- *
- * The database function calculates message counts and retrieves
- * the latest message without transferring complete message histories.
  */
 async function loadConversationSummaries(
   userId: string,
@@ -131,10 +139,8 @@ export async function listConversationSummariesForCharacter(
 }
 
 /**
- * Loads complete conversations for features that actually need
- * the message history, such as the chat workspace.
- *
- * Messages are fetched in batches rather than one query per conversation.
+ * Loads complete conversations for existing callers that need
+ * full message histories.
  */
 async function loadFullConversationList(
   userId: string,
@@ -228,10 +234,6 @@ async function loadFullConversationList(
   }));
 }
 
-/**
- * Full-history methods remain available for existing callers.
- * List pages should use the lightweight summary methods above.
- */
 export async function listConversationsForUser(
   userId: string,
 ): Promise<Conversation[]> {
@@ -342,12 +344,6 @@ export async function ensureConversationForCharacter(
   return conversation;
 }
 
-/**
- * Always creates a new conversation for the specified character.
- *
- * Unlike ensureConversationForCharacter(), this function does not
- * search for or reuse an existing conversation.
- */
 export async function createConversationForCharacter(
   userId: string,
   characterId: string,
@@ -376,47 +372,61 @@ export async function createConversationForCharacter(
   return conversation;
 }
 
+/**
+ * Saves a user message and returns its database-generated ID
+ * and timestamp. This avoids reloading the conversation afterward.
+ */
 export async function addUserMessage(
   userId: string,
   conversationId: string,
   content: string,
-): Promise<void> {
+): Promise<ConversationMessage> {
   const supabase = await createClient();
 
-  const { error } = await supabase.from("conversation_messages").insert({
-    conversation_id: conversationId,
-    role: "user",
-    content,
-  });
+  const { data, error } = await supabase
+    .from("conversation_messages")
+    .insert({
+      conversation_id: conversationId,
+      role: "user",
+      content,
+    })
+    .select("id, role, content, created_at")
+    .single();
 
-  if (error) {
-    throw error;
+  if (error || !data) {
+    throw error ?? new Error("Could not save the user message.");
   }
-}
 
-export async function addAssistantMessage(
-  conversationId: string,
-  content: string,
-): Promise<void> {
-  const supabase = await createClient();
-
-  const { error } = await supabase.from("conversation_messages").insert({
-    conversation_id: conversationId,
-    role: "assistant",
-    content,
-  });
-
-  if (error) {
-    throw error;
-  }
+  return mapMessage(data);
 }
 
 /**
- * Removes specified message IDs after verifying conversation ownership.
- *
- * Uses a lightweight ownership query instead of loading the entire
- * conversation history just to check whether it exists.
+ * Saves an assistant message and returns its database-generated ID
+ * and timestamp. This avoids reloading the conversation afterward.
  */
+export async function addAssistantMessage(
+  conversationId: string,
+  content: string,
+): Promise<ConversationMessage> {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("conversation_messages")
+    .insert({
+      conversation_id: conversationId,
+      role: "assistant",
+      content,
+    })
+    .select("id, role, content, created_at")
+    .single();
+
+  if (error || !data) {
+    throw error ?? new Error("Could not save the assistant message.");
+  }
+
+  return mapMessage(data);
+}
+
 export async function truncateConversationAfter(
   userId: string,
   conversationId: string,

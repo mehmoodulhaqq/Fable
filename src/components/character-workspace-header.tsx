@@ -1,7 +1,12 @@
+
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import {
+  usePathname,
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { Avatar } from "@/components/avatar";
@@ -68,12 +73,24 @@ export function CharacterWorkspaceHeader({
 }: CharacterWorkspaceHeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
 
   const menuRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
   const isStylePage = pathname.endsWith("/style");
-  const styleHref = `/characters/${characterId}/style`;
+
+  const pathConversationMatch = pathname.match(/\/chat\/([^/]+)$/);
+
+  const conversationId =
+    pathConversationMatch?.[1] ??
+    searchParams.get("conversationId");
+
+  const styleQuery = conversationId
+    ? `?conversationId=${encodeURIComponent(conversationId)}`
+    : "";
+
+  const styleHref = `/characters/${encodeURIComponent(characterId)}/style${styleQuery}`;
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -112,27 +129,29 @@ export function CharacterWorkspaceHeader({
     setMenuOpen(false);
   }
 
-  // Chat Style has its own dedicated back button.
+  function handleExitWorkspace() {
+    setMenuOpen(false);
+    router.replace("/chats", { scroll: false });
+  }
+
   if (isStylePage) {
     return null;
   }
 
   return (
     <div className="flex min-h-[68px] items-center gap-3 px-4 py-2.5 sm:px-6">
-      {/* Back button */}
       <button
         type="button"
-        onClick={() => router.back()}
-        aria-label="Go back"
-        className="flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-surface hover:text-foreground"
+        onClick={handleExitWorkspace}
+        aria-label="Return to chats"
+        title="Return to chats"
+        className="flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
         <Icon name="back" />
       </button>
 
-      {/* Character avatar */}
       <Avatar src={characterAvatarUrl} alt="" size="md" />
 
-      {/* Character details */}
       <div className="min-w-0 flex-1">
         <h1 className="truncate text-sm font-semibold text-foreground sm:text-base">
           {characterName}
@@ -145,7 +164,6 @@ export function CharacterWorkspaceHeader({
         )}
       </div>
 
-      {/* Three-dot menu */}
       <div className="relative shrink-0" ref={menuRef}>
         <button
           type="button"
@@ -153,7 +171,7 @@ export function CharacterWorkspaceHeader({
           aria-label="More chat options"
           aria-expanded={menuOpen}
           className={cn(
-            "flex size-10 items-center justify-center rounded-full text-muted-foreground transition hover:bg-surface hover:text-foreground",
+            "flex size-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-surface hover:text-foreground",
             menuOpen && "bg-surface text-foreground",
           )}
         >
@@ -165,7 +183,7 @@ export function CharacterWorkspaceHeader({
             <Link
               href={styleHref}
               onClick={() => setMenuOpen(false)}
-              className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm text-foreground transition hover:bg-surface-raised"
+              className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm text-foreground transition-colors hover:bg-surface-raised"
             >
               <Icon name="settings" className="size-4" />
               Chat style
@@ -174,7 +192,7 @@ export function CharacterWorkspaceHeader({
             <button
               type="button"
               onClick={() => dispatchChatAction("new")}
-              className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-foreground transition hover:bg-surface-raised"
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-foreground transition-colors hover:bg-surface-raised"
             >
               <Icon name="plus" className="size-4" />
               New chat
@@ -185,7 +203,7 @@ export function CharacterWorkspaceHeader({
             <button
               type="button"
               onClick={() => dispatchChatAction("delete")}
-              className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-danger transition hover:bg-danger/10"
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-danger transition-colors hover:bg-danger/10"
             >
               <Icon name="trash" className="size-4" />
               Delete conversation

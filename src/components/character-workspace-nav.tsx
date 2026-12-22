@@ -1,3 +1,4 @@
+
 "use client";
 
 import Link from "next/link";
@@ -67,21 +68,19 @@ export function CharacterWorkspaceNav({
     return null;
   }
 
-  // Extract the conversation ID from the chat URL.
   const pathSegments = pathname.split("/");
   const chatIndex = pathSegments.indexOf("chat");
 
   const conversationIdFromPath =
     chatIndex >= 0 ? pathSegments[chatIndex + 1] : undefined;
 
-  // Prefer an explicitly supplied ID, then the URL path,
-  // and finally the query parameter.
   const currentConversationId =
     conversationId ||
-    conversationIdFromPath ||
+    (conversationIdFromPath
+      ? decodeURIComponent(conversationIdFromPath)
+      : undefined) ||
     searchParams.get("conversationId");
 
-  // Preserve the conversation ID when switching sections.
   const queryParams = new URLSearchParams(searchParams.toString());
 
   if (currentConversationId) {
@@ -139,6 +138,8 @@ export function CharacterWorkspaceNav({
           <Link
             key={item.label}
             href={item.href}
+            replace
+            scroll={false}
             aria-current={item.active ? "page" : undefined}
             className={cn(
               "relative flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-xs font-semibold transition-colors sm:px-5 sm:text-sm",

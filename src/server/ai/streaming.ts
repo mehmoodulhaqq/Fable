@@ -11,6 +11,9 @@ import { getGeminiConfig } from "@/lib/env";
 const STREAM_ENDPOINT =
   "https://generativelanguage.googleapis.com/v1beta/models";
 
+const DEFAULT_FIRST_TOKEN_TIMEOUT_MS = 12_000;
+const DEFAULT_STREAM_INACTIVITY_TIMEOUT_MS = 30_000;
+
 export interface StreamEvent {
   text: string;
   model: string;
@@ -199,7 +202,18 @@ async function* streamModel(
   options: GeminiTextRequest,
   prompt: string,
 ): AsyncGenerator<StreamEvent> {
-  const attempt = createAttemptSignal(options.signal);
+  const firstTokenTimeoutMs =
+    options.firstTokenTimeoutMs ??
+    DEFAULT_FIRST_TOKEN_TIMEOUT_MS;
+
+  const inactivityTimeoutMs =
+    options.streamInactivityTimeoutMs ??
+    DEFAULT_STREAM_INACTIVITY_TIMEOUT_MS;
+
+  const attempt = createAttemptSignal(options.signal, {
+    initialTimeoutMs: firstTokenTimeoutMs,
+    inactivityTimeoutMs,
+  });
 
   let response: Response;
 
@@ -217,8 +231,8 @@ async function* streamModel(
       signal: attempt.signal,
     });
 
-    // Start a fresh inactivity window once response headers arrive.
-    attempt.refreshTimeout();
+    // Give Gemini a full first-token window after response headers arrive.
+    attempt.refreshTimeout(firstTokenTimeoutMs);
   } catch (error) {
     attempt.cleanup();
 
@@ -281,8 +295,11 @@ async function* streamModel(
           break;
         }
 
-        // Reset the timeout whenever the network delivers more data.
-        attempt.refreshTimeout();
+        // Once text has started, protect against an inactive stream.
+        // Before the first text, keep the original first-token deadline.
+        if (sawChunk) {
+          attempt.refreshTimeout();
+        }
 
         buffer += decoder.decode(value, { stream: true });
 
@@ -294,6 +311,11 @@ async function* streamModel(
 
           for (const event of events) {
             sawChunk = true;
+
+            // After the first generated text, use the longer inactivity
+            // timeout for the rest of the stream.
+            attempt.refreshTimeout();
+
             yield event;
           }
         }
@@ -308,6 +330,7 @@ async function* streamModel(
 
         for (const event of events) {
           sawChunk = true;
+          attempt.refreshTimeout();
           yield event;
         }
       }
@@ -348,6 +371,8 @@ async function* streamModel(
 /**
  * Streams Gemini text, falling back to the next configured model on
  * temporary failures. Invalid requests and credentials fail immediately.
+ *
+ * Fallback is only allowed before any generated text has been emitted.
  */
 export async function* streamGeminiText(
   options: GeminiTextRequest,
@@ -363,6 +388,19 @@ export async function* streamGeminiText(
   if (!config) {
     throw new GeminiError("AI is not configured yet.", 503);
   }
+
+  const effectiveOptions: GeminiTextRequest = {
+    ...options,
+    thinkingLevel:
+      options.thinkingLevel === undefined
+        ? config.thinkingLevel
+        : options.thinkingLevel,
+    firstTokenTimeoutMs:
+      options.firstTokenTimeoutMs ?? config.firstTokenTimeoutMs,
+    streamInactivityTimeoutMs:
+      options.streamInactivityTimeoutMs ??
+      config.streamInactivityTimeoutMs,
+  };
 
   let lastError: Error | null = null;
 
@@ -380,7 +418,7 @@ export async function* streamGeminiText(
       for await (const event of streamModel(
         model,
         config.apiKey,
-        options,
+        effectiveOptions,
         prompt,
       )) {
         if (!emittedText) {

@@ -1,3 +1,4 @@
+
 /**
  * Server-only environment configuration.
  *
@@ -18,8 +19,14 @@ const GEMINI_MODEL_ENV_VARS = [
   "GEMINI_BACKUP_MODEL_2",
 ] as const;
 
+const DEFAULT_GEMINI_THINKING_LEVEL = "LOW" as const;
+const DEFAULT_FIRST_TOKEN_TIMEOUT_MS = 12_000;
+const DEFAULT_STREAM_INACTIVITY_TIMEOUT_MS = 30_000;
+
 const DEFAULT_CLOUDFLARE_IMAGE_MODEL =
   "@cf/black-forest-labs/flux-1-schnell";
+
+export type GeminiThinkingLevel = "LOW" | "MEDIUM" | "HIGH";
 
 function assertServer(): void {
   if (typeof window !== "undefined") {
@@ -43,10 +50,29 @@ function readFlag(name: string, fallback: boolean): boolean {
   return !["0", "false", "no", "off"].includes(value);
 }
 
+function readPositiveInteger(name: string, fallback: number): number {
+  const value = Number(readEnv(name));
+
+  return Number.isSafeInteger(value) && value > 0 ? value : fallback;
+}
+
+function readThinkingLevel(): GeminiThinkingLevel {
+  const value = readEnv("GEMINI_THINKING_LEVEL").toUpperCase();
+
+  if (value === "MEDIUM" || value === "HIGH" || value === "LOW") {
+    return value;
+  }
+
+  return DEFAULT_GEMINI_THINKING_LEVEL;
+}
+
 export interface GeminiConfig {
   apiKey: string;
   /** Primary model first, then each configured fallback. */
   models: string[];
+  thinkingLevel: GeminiThinkingLevel | null;
+  firstTokenTimeoutMs: number;
+  streamInactivityTimeoutMs: number;
 }
 
 export function getGeminiConfig(): GeminiConfig | null {
@@ -70,6 +96,15 @@ export function getGeminiConfig(): GeminiConfig | null {
     models: readFlag("AI_ENABLE_FALLBACK", true)
       ? uniqueModels
       : uniqueModels.slice(0, 1),
+    thinkingLevel: readThinkingLevel(),
+    firstTokenTimeoutMs: readPositiveInteger(
+      "GEMINI_FIRST_TOKEN_TIMEOUT_MS",
+      DEFAULT_FIRST_TOKEN_TIMEOUT_MS,
+    ),
+    streamInactivityTimeoutMs: readPositiveInteger(
+      "GEMINI_STREAM_INACTIVITY_TIMEOUT_MS",
+      DEFAULT_STREAM_INACTIVITY_TIMEOUT_MS,
+    ),
   };
 }
 

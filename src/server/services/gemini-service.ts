@@ -1,8 +1,9 @@
 
-import { getGeminiConfig } from "@/lib/env";
+import { getGeminiConfig, type GeminiThinkingLevel } from "@/lib/env";
 
 const GEMINI_ENDPOINT =
   "https://generativelanguage.googleapis.com/v1beta/models";
+
 const ATTEMPT_TIMEOUT_MS = 30_000;
 
 export class GeminiError extends Error {
@@ -20,6 +21,9 @@ export interface GeminiTextRequest {
   systemInstruction?: string;
   temperature?: number;
   maxOutputTokens?: number;
+  thinkingLevel?: GeminiThinkingLevel | null;
+  firstTokenTimeoutMs?: number;
+  streamInactivityTimeoutMs?: number;
   /** Cancel the request and stop falling back. */
   signal?: AbortSignal;
 }
@@ -73,49 +77,72 @@ export function buildGeminiRequestBody(
     };
   }
 
-  if (
-    request.temperature !== undefined ||
-    request.maxOutputTokens !== undefined
-  ) {
-    body.generationConfig = {
-      ...(request.temperature !== undefined
-        ? { temperature: request.temperature }
-        : {}),
-      ...(request.maxOutputTokens !== undefined
-        ? { maxOutputTokens: request.maxOutputTokens }
-        : {}),
+  const generationConfig: Record<string, unknown> = {};
+
+  if (request.temperature !== undefined) {
+    generationConfig.temperature = request.temperature;
+  }
+
+  if (request.maxOutputTokens !== undefined) {
+    generationConfig.maxOutputTokens = request.maxOutputTokens;
+  }
+
+  if (request.thinkingLevel) {
+    generationConfig.thinkingConfig = {
+      thinkingLevel: request.thinkingLevel,
     };
+  }
+
+  if (Object.keys(generationConfig).length > 0) {
+    body.generationConfig = generationConfig;
   }
 
   return body;
 }
 
+interface AttemptTimeoutOptions {
+  initialTimeoutMs?: number;
+  inactivityTimeoutMs?: number;
+}
+
 /**
  * Creates a request timeout and forwards external cancellation.
  *
- * refreshTimeout() resets the timeout when a streaming response
- * receives new network data. Non-streaming requests can keep the
- * original total-attempt timeout.
+ * The initial timeout protects the connection/request startup.
+ * refreshTimeout() can then use a separate timeout for stream inactivity.
  */
-export function createAttemptSignal(signal?: AbortSignal) {
+export function createAttemptSignal(
+  signal?: AbortSignal,
+  options: AttemptTimeoutOptions = {},
+) {
   const controller = new AbortController();
+
+  const initialTimeoutMs =
+    options.initialTimeoutMs ?? ATTEMPT_TIMEOUT_MS;
+
+  const inactivityTimeoutMs =
+    options.inactivityTimeoutMs ?? ATTEMPT_TIMEOUT_MS;
+
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout>;
 
-  const startTimer = () => {
+  const startTimer = (timeoutMs: number) => {
     clearTimeout(timer);
 
     timer = setTimeout(() => {
       timedOut = true;
+
       controller.abort(
         new DOMException("Gemini request timed out.", "TimeoutError"),
       );
-    }, ATTEMPT_TIMEOUT_MS);
+    }, timeoutMs);
   };
 
-  const forwardAbort = () => controller.abort(signal?.reason);
+  const forwardAbort = () => {
+    controller.abort(signal?.reason);
+  };
 
-  startTimer();
+  startTimer(initialTimeoutMs);
 
   if (signal?.aborted) {
     forwardAbort();
@@ -130,9 +157,9 @@ export function createAttemptSignal(signal?: AbortSignal) {
       return timedOut;
     },
 
-    refreshTimeout() {
+    refreshTimeout(timeoutMs = inactivityTimeoutMs) {
       if (!controller.signal.aborted) {
-        startTimer();
+        startTimer(timeoutMs);
       }
     },
 
@@ -318,6 +345,14 @@ export async function generateGeminiText(
     throw new GeminiError("AI is not configured yet.", 503);
   }
 
+  const effectiveRequest: GeminiTextRequest = {
+    ...request,
+    thinkingLevel:
+      request.thinkingLevel === undefined
+        ? config.thinkingLevel
+        : request.thinkingLevel,
+  };
+
   let lastError: Error | null = null;
 
   for (const model of config.models) {
@@ -331,7 +366,7 @@ export async function generateGeminiText(
       const text = await requestModel(
         model,
         config.apiKey,
-        request,
+        effectiveRequest,
         prompt,
       );
 

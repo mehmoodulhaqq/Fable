@@ -1,3 +1,4 @@
+
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 
@@ -39,7 +40,6 @@ export default async function CharacterLayout({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
-      {/* Shared character header and chat controls */}
       <header className="relative z-30 shrink-0 border-b border-border/60 bg-background">
         <CharacterWorkspaceHeader
           characterId={characterId}
@@ -48,11 +48,9 @@ export default async function CharacterLayout({
           characterTagline={character.tagline}
         />
 
-        {/* Four workspace sections */}
         <CharacterWorkspaceNav characterId={characterId} />
       </header>
 
-      {/* Animated and swipe-enabled workspace */}
       <CharacterWorkspaceShell characterId={characterId}>
         {children}
       </CharacterWorkspaceShell>

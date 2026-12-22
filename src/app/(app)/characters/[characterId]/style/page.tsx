@@ -1,6 +1,7 @@
+
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
@@ -39,24 +40,62 @@ const PRESETS = [
 
 type ChatStyle = (typeof PRESETS)[number]["name"];
 
-export default function StylePage() {
+interface StylePageProps {
+  params: Promise<{
+    characterId: string;
+  }>;
+  searchParams: Promise<{
+    conversationId?: string | string[];
+  }>;
+}
+
+export default function StylePage({
+  params,
+  searchParams,
+}: StylePageProps) {
   const router = useRouter();
 
-  const [selected, setSelected] = useState<ChatStyle>(() => {
-    if (typeof window === "undefined") {
-      return "Warm";
+  const [characterId, setCharacterId] = useState("");
+  const [conversationId, setConversationId] = useState("");
+  const [selected, setSelected] = useState<ChatStyle>("Warm");
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadRouteContext() {
+      const [routeParams, query] = await Promise.all([params, searchParams]);
+
+      if (!active) {
+        return;
+      }
+
+      setCharacterId(routeParams.characterId);
+
+      const id = Array.isArray(query.conversationId)
+        ? query.conversationId[0]
+        : query.conversationId;
+
+      setConversationId(id ?? "");
     }
 
+    void loadRouteContext();
+
+    return () => {
+      active = false;
+    };
+  }, [params, searchParams]);
+
+  useEffect(() => {
     try {
       const stored = window.localStorage.getItem(STORAGE_KEY);
 
-      return PRESETS.some((preset) => preset.name === stored)
-        ? (stored as ChatStyle)
-        : "Warm";
+      if (PRESETS.some((preset) => preset.name === stored)) {
+        setSelected(stored as ChatStyle);
+      }
     } catch {
-      return "Warm";
+      // Storage can be unavailable (private mode).
     }
-  });
+  }, []);
 
   function choose(style: ChatStyle) {
     setSelected(style);
@@ -68,26 +107,40 @@ export default function StylePage() {
     }
   }
 
+  function goBack() {
+    if (characterId && conversationId) {
+      router.replace(
+        `/characters/${encodeURIComponent(characterId)}/chat/${encodeURIComponent(conversationId)}`,
+        { scroll: false },
+      );
+      return;
+    }
+
+    router.replace("/chats", { scroll: false });
+  }
+
   const activePreset =
     PRESETS.find((preset) => preset.name === selected) ?? PRESETS[0];
 
   return (
-    <main className="relative mx-auto grid w-full max-w-5xl gap-9 pb-10 sm:gap-11">
-      <button
-        type="button"
-        onClick={() => router.back()}
-        className="inline-flex w-fit items-center gap-2 rounded-xl border border-border/70 bg-surface px-3.5 py-2.5 text-sm font-medium text-muted transition-colors hover:border-primary/30 hover:bg-surface-raised hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-      >
-        <ArrowLeft className="size-4" />
-        Back
-      </button>
-
+    <main className="relative mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -right-24 -top-20 -z-10 size-72 rounded-full bg-primary/10 blur-[110px]"
+        className="pointer-events-none absolute -right-16 top-0 -z-10 size-64 rounded-full bg-primary/10 blur-[100px] sm:-right-24 sm:-top-12 sm:size-72"
       />
 
-      <header className="max-w-2xl">
+      <div className="mb-8 sm:mb-10">
+        <button
+          type="button"
+          onClick={goBack}
+          className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border/70 bg-surface px-4 py-2.5 text-sm font-medium text-muted transition-colors hover:border-primary/30 hover:bg-surface-raised hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <ArrowLeft className="size-4" />
+          Back to conversation
+        </button>
+      </div>
+
+      <div className="mb-10 max-w-2xl sm:mb-12">
         <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/[0.07] px-3 py-1.5 text-xs font-semibold tracking-wide text-primary">
           <span className="size-1.5 rounded-full bg-primary" />
           PERSONALIZATION
@@ -105,9 +158,9 @@ export default function StylePage() {
           preference is separate from each character's individual speaking
           personality.
         </p>
-      </header>
+      </div>
 
-      <section className="space-y-5">
+      <section className="mb-10 space-y-5 sm:mb-12">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold tracking-tight">
@@ -123,7 +176,7 @@ export default function StylePage() {
           </span>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2">
           {PRESETS.map((preset) => {
             const isSelected = selected === preset.name;
 
@@ -208,7 +261,7 @@ export default function StylePage() {
         </div>
       </section>
 
-      <section className="overflow-hidden rounded-3xl border border-border/80 bg-surface shadow-xl shadow-black/5">
+      <section className="mb-8 overflow-hidden rounded-3xl border border-border/80 bg-surface shadow-xl shadow-black/5 sm:mb-10">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 px-5 py-4 sm:px-7">
           <div className="flex items-center gap-3">
             <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">

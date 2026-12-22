@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 
 import { isSupabaseConfigured } from "@/lib/supabase/server";
 import {
-  getCharacterProfile,
+  getCharacterForChat,
   getCharacterPromptDetails,
 } from "@/server/services/character-service";
 import {
@@ -15,6 +15,7 @@ import {
   getConversation,
   truncateConversationAfter,
   type Conversation,
+  type ConversationMessage,
 } from "@/server/services/conversation-service";
 import { streamGeminiText } from "@/server/ai/streaming";
 import {
@@ -25,7 +26,7 @@ import { buildPrompt } from "@/server/ai/prompt-builder";
 import { extractMemoriesFromExchange } from "@/server/ai/memory-extraction-service";
 import {
   addMemory,
-  listMemoriesForCharacter,
+  listMemoriesForCharacterForUser,
 } from "@/server/services/memory-service";
 import {
   AuthorizationError,
@@ -398,9 +399,10 @@ export async function POST(request: Request) {
       isGuest = true;
     }
 
+    // Load only the fields needed for chat.
     stageStartedAt = timing.startStage();
-    const character = await getCharacterProfile(characterId);
-    timing.mark("characterProfileMs", stageStartedAt);
+    const character = await getCharacterForChat(characterId);
+    timing.mark("characterLoadMs", stageStartedAt);
 
     if (!character) {
       return NextResponse.json(
@@ -431,6 +433,51 @@ export async function POST(request: Request) {
         { status: 403 },
       );
     }
+
+    // Start independent preparation work.
+    const memoriesPromise: Promise<SavedMemory[]> =
+      !isGuest && user
+        ? (async () => {
+            const startedAt = timing.startStage();
+
+            try {
+              const memories =
+                await listMemoriesForCharacterForUser(
+                  characterId,
+                  user.id,
+                );
+
+              return memories.map((memory) => ({
+                id: memory.id,
+                kind: memory.kind,
+                content: memory.content,
+              }));
+            } catch (error) {
+              console.error(
+                "Could not retrieve character memories",
+                error,
+              );
+
+              return [];
+            } finally {
+              timing.mark("memoryRetrievalMs", startedAt);
+            }
+          })()
+        : Promise.resolve([]);
+
+    const promptDetailsPromise = (async () => {
+      const startedAt = timing.startStage();
+
+      try {
+        return await getCharacterPromptDetails(
+          characterId,
+          user?.id ?? null,
+          character,
+        );
+      } finally {
+        timing.mark("promptDetailsMs", startedAt);
+      }
+    })();
 
     let previousTurns: ConversationTurn[] = [];
     let registeredConversation: Conversation | null = null;
@@ -527,41 +574,15 @@ export async function POST(request: Request) {
 
     timing.mark("conversationLoadMs", stageStartedAt);
 
-    // Load this user's memories for this character only.
-    // Memory retrieval must never affect guest conversations.
-    let savedMemories: SavedMemory[] = [];
-
-    if (!isGuest && user) {
-      stageStartedAt = timing.startStage();
-
-      try {
-        const memories = await listMemoriesForCharacter(characterId);
-
-        savedMemories = memories.map((memory) => ({
-          id: memory.id,
-          kind: memory.kind,
-          content: memory.content,
-        }));
-      } catch (error) {
-        console.error("Could not retrieve character memories", error);
-      }
-
-      timing.mark("memoryRetrievalMs", stageStartedAt);
-    }
+    const [savedMemories, promptDetails] = await Promise.all([
+      memoriesPromise,
+      promptDetailsPromise,
+    ]);
 
     const relevantMemories = selectRelevantMemories(
       savedMemories,
       trimmedMessage,
     );
-
-    // Retrieve roleplay details on the server, separately from
-    // the public character profile.
-    stageStartedAt = timing.startStage();
-    const promptDetails = await getCharacterPromptDetails(
-      characterId,
-      user?.id ?? null,
-    );
-    timing.mark("promptDetailsMs", stageStartedAt);
 
     const definition =
       promptDetails?.definition ||
@@ -703,27 +724,40 @@ export async function POST(request: Request) {
         );
       }
 
+      const savedMessages: ConversationMessage[] = [];
+
       if (userMessage) {
-        await addUserMessage(
+        const savedUserMessage = await addUserMessage(
           userId,
           conversation.id,
           trimmedMessage,
         );
+
+        savedMessages.push(savedUserMessage);
       }
 
-      await addAssistantMessage(
+      const savedAssistantMessage = await addAssistantMessage(
         conversation.id,
         reply,
       );
 
-      const finalConversation = await getConversation(
-        userId,
-        conversation.id,
-      );
+      savedMessages.push(savedAssistantMessage);
 
-      if (!finalConversation) {
-        throw new Error("Could not load the completed conversation.");
-      }
+      // Reconstruct the final conversation from existing history
+      // and the newly inserted database rows.
+      // This avoids reloading the entire conversation after every reply.
+      const existingMessages =
+        retryMessageIds.length > 0
+          ? conversation.messages.filter(
+              (item) => !retryMessageIds.includes(item.id),
+            )
+          : conversation.messages;
+
+      const finalConversation: Conversation = {
+        ...conversation,
+        updatedAt: savedAssistantMessage.createdAt,
+        messages: [...existingMessages, ...savedMessages],
+      };
 
       const persistenceFinishedAt = performance.now();
 

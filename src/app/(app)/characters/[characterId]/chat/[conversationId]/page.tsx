@@ -3,9 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { ChatWorkspace } from "@/features/conversations/chat-workspace";
-import {
-  GuestChatView,
-} from "@/features/conversations/guest-chat-client";
+import { GuestChatView } from "@/features/conversations/guest-chat-client";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/server/security/authorization";
 import { getCharacterProfile } from "@/server/services/character-service";
@@ -21,19 +19,23 @@ export default async function ChatPage({
   params,
   searchParams,
 }: PageProps<"/characters/[characterId]/chat/[conversationId]">) {
-  const { characterId, conversationId } = await params;
-  const query = await searchParams;
+  const [{ characterId, conversationId }, query] = await Promise.all([
+    params,
+    searchParams,
+  ]);
 
   const initialDraft =
     typeof query.prompt === "string" ? query.prompt.slice(0, 4000) : "";
 
-  const character = await getCharacterProfile(characterId);
+  // These requests are independent, so run them concurrently.
+  const [character, user] = await Promise.all([
+    getCharacterProfile(characterId),
+    getCurrentUser().catch(() => null),
+  ]);
 
   if (!character) {
     notFound();
   }
-
-  const user = await getCurrentUser().catch(() => null);
 
   if (!user) {
     if (character.visibility !== "public") {
