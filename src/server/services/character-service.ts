@@ -1,4 +1,3 @@
-
 import {
   CHARACTER_DEFINITION_MAX_LENGTH,
   CHARACTER_DESCRIPTION_MAX_LENGTH,
@@ -45,6 +44,20 @@ export interface CharacterProfile {
   categories: CharacterCategory[];
   greetings: string[];
   createdAt: string;
+}
+
+/**
+ * Minimal character data required by the chat route.
+ * Avoids loading profile categories, greetings and creator details
+ * when preparing an AI response.
+ */
+export interface ChatCharacterProfile {
+  id: string;
+  name: string;
+  tagline: string;
+  description: string;
+  visibility: CharacterVisibility;
+  creatorId: string | null;
 }
 
 export interface EditableCharacter extends CharacterProfile {
@@ -222,6 +235,46 @@ async function loadCategories(
   return data ?? [];
 }
 
+/**
+ * Loads only the character fields required to generate a chat response.
+ *
+ * Unlike getCharacterProfile(), this does not load categories,
+ * greetings, creator profile details or chat counts.
+ */
+export async function getCharacterForChat(
+  characterId: string,
+): Promise<ChatCharacterProfile | null> {
+  if (!isSupabaseConfigured()) {
+    return null;
+  }
+
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("characters")
+    .select("id, creator_id, name, tagline, description, visibility")
+    .eq("id", characterId)
+    .maybeSingle();
+
+  if (error) {
+    console.error("Could not load a character for chat", error);
+    return null;
+  }
+
+  if (!data) {
+    return null;
+  }
+
+  return {
+    id: data.id,
+    name: data.name,
+    tagline: data.tagline,
+    description: data.description,
+    visibility: data.visibility,
+    creatorId: data.creator_id,
+  };
+}
+
 export async function getCharacterProfile(
   characterId: string,
 ): Promise<CharacterProfile | null> {
@@ -311,44 +364,60 @@ export async function getCharacterProfile(
 /**
  * Retrieves private roleplay details for an authorized chat.
  *
- * Only the character's visibility and creator ID are loaded for
- * authorization. The full public profile is not needed here.
+ * When the chat route supplies an already-loaded character,
+ * its duplicate authorization query is skipped.
  *
- * The admin client is used only after authorization succeeds.
- * Private details remain server-side.
+ * When no character is supplied, this function performs its own
+ * database lookup, preserving authorization for existing callers.
  */
 export async function getCharacterPromptDetails(
   characterId: string,
   userId: string | null,
+  authorizedCharacter?: ChatCharacterProfile,
 ): Promise<CharacterPromptDetails | null> {
   if (!isSupabaseConfigured()) {
     return null;
   }
 
   try {
-    const supabase = await createClient();
+    let character: Pick<
+      ChatCharacterProfile,
+      "id" | "visibility" | "creatorId"
+    > | null = null;
 
-    const { data: character, error: characterError } = await supabase
-      .from("characters")
-      .select("creator_id, visibility")
-      .eq("id", characterId)
-      .maybeSingle();
+    if (authorizedCharacter?.id === characterId) {
+      character = authorizedCharacter;
+    } else {
+      const supabase = await createClient();
 
-    if (characterError) {
-      console.error(
-        "Could not verify character access for chat",
-        characterError,
-      );
-      return null;
-    }
+      const { data, error } = await supabase
+        .from("characters")
+        .select("id, creator_id, visibility")
+        .eq("id", characterId)
+        .maybeSingle();
 
-    if (!character) {
-      return null;
+      if (error) {
+        console.error(
+          "Could not verify character access for chat",
+          error,
+        );
+        return null;
+      }
+
+      if (!data) {
+        return null;
+      }
+
+      character = {
+        id: data.id,
+        visibility: data.visibility,
+        creatorId: data.creator_id,
+      };
     }
 
     if (
       character.visibility === "private" &&
-      character.creator_id !== userId
+      character.creatorId !== userId
     ) {
       return null;
     }

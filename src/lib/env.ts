@@ -17,6 +17,7 @@ const GEMINI_MODEL_ENV_VARS = [
   "GEMINI_BACKUP_MODEL_1",
   "GEMINI_BACKUP_MODEL_2",
 ] as const;
+
 const DEFAULT_CLOUDFLARE_IMAGE_MODEL =
   "@cf/black-forest-labs/flux-1-schnell";
 
@@ -60,6 +61,7 @@ export function getGeminiConfig(): GeminiConfig | null {
   const models = GEMINI_MODEL_ENV_VARS.map(
     (name, index) => readEnv(name) || DEFAULT_GEMINI_MODELS[index],
   );
+
   const uniqueModels = [...new Set(models)];
 
   return {

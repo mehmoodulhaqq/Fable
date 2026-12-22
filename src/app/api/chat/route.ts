@@ -1,5 +1,5 @@
 
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { cookies } from "next/headers";
 
 import { isSupabaseConfigured } from "@/lib/supabase/server";
@@ -740,59 +740,62 @@ export async function POST(request: Request) {
         ),
       });
 
-      // Send the completed conversation before starting memory
-      // extraction, so the user does not wait for the extraction.
       send({
         type: "done",
         conversation: finalConversation,
       });
 
-      // Do not extract memories from starter greetings.
+      // Run memory extraction after the response finishes.
+      // This no longer delays completion of the chat stream.
       if (userMessage) {
-        try {
-          const candidates = await extractMemoriesFromExchange({
-            userMessage: trimmedMessage,
-            assistantMessage: reply,
-            existingMemories: savedMemories.map((memory) => ({
-              kind: memory.kind,
-              content: memory.content,
-            })),
-          });
+        after(async () => {
+          try {
+            const candidates = await extractMemoriesFromExchange({
+              userMessage: trimmedMessage,
+              assistantMessage: reply,
+              existingMemories: savedMemories.map((memory) => ({
+                kind: memory.kind,
+                content: memory.content,
+              })),
+            });
 
-          const existingContent = new Set(
-            savedMemories.map((memory) =>
-              normalizeMemoryContent(memory.content),
-            ),
-          );
-
-          for (const candidate of candidates) {
-            const normalizedContent = normalizeMemoryContent(
-              candidate.content,
+            const existingContent = new Set(
+              savedMemories.map((memory) =>
+                normalizeMemoryContent(memory.content),
+              ),
             );
 
-            if (
-              !normalizedContent ||
-              existingContent.has(normalizedContent)
-            ) {
-              continue;
-            }
-
-            try {
-              await addMemory(
-                characterId,
-                candidate.kind,
+            for (const candidate of candidates) {
+              const normalizedContent = normalizeMemoryContent(
                 candidate.content,
               );
 
-              existingContent.add(normalizedContent);
-            } catch (error) {
-              console.error("Could not save extracted memory", error);
+              if (
+                !normalizedContent ||
+                existingContent.has(normalizedContent)
+              ) {
+                continue;
+              }
+
+              try {
+                await addMemory(
+                  characterId,
+                  candidate.kind,
+                  candidate.content,
+                );
+
+                existingContent.add(normalizedContent);
+              } catch (error) {
+                console.error(
+                  "Could not save extracted memory",
+                  error,
+                );
+              }
             }
+          } catch (error) {
+            console.error("Memory extraction failed", error);
           }
-        } catch (error) {
-          // Memory extraction is optional and must not fail a chat.
-          console.error("Memory extraction failed", error);
-        }
+        });
       }
     });
   } catch (error) {

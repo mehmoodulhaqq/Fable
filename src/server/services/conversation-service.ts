@@ -87,8 +87,6 @@ async function loadConversationSummaries(
 ): Promise<ConversationSummary[]> {
   const supabase = await createClient();
 
-  // The generated database types do not currently include this RPC.
-  // Keep the type assertion local instead of weakening the whole client.
   const rpcClient = supabase as unknown as {
     rpc: (
       functionName: string,
@@ -177,7 +175,6 @@ async function loadFullConversationList(
     (conversation) => conversation.id,
   );
 
-  // Keep each IN query reasonably small.
   const conversationBatchSize = 100;
   const messagePageSize = 1000;
 
@@ -414,7 +411,12 @@ export async function addAssistantMessage(
   }
 }
 
-/** Remove message ids (and, at call sites, every invalidated later message). */
+/**
+ * Removes specified message IDs after verifying conversation ownership.
+ *
+ * Uses a lightweight ownership query instead of loading the entire
+ * conversation history just to check whether it exists.
+ */
 export async function truncateConversationAfter(
   userId: string,
   conversationId: string,
@@ -422,13 +424,22 @@ export async function truncateConversationAfter(
 ): Promise<void> {
   if (messageIds.length === 0) return;
 
-  const conversation = await getConversation(userId, conversationId);
+  const supabase = await createClient();
+
+  const { data: conversation, error: conversationError } = await supabase
+    .from("conversations")
+    .select("id")
+    .eq("id", conversationId)
+    .eq("creator_id", userId)
+    .maybeSingle();
+
+  if (conversationError) {
+    throw conversationError;
+  }
 
   if (!conversation) {
     throw new Error("Could not load the conversation.");
   }
-
-  const supabase = await createClient();
 
   const { error } = await supabase
     .from("conversation_messages")
