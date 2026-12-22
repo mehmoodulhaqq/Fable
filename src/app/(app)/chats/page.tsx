@@ -1,4 +1,3 @@
-
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -58,11 +57,30 @@ export default async function ChatsPage() {
 
   const conversations = await listConversationSummariesForUser(user.id);
 
-  const characterIds = [
-    ...new Set(
-      conversations.map((conversation) => conversation.characterId),
-    ),
-  ];
+  // Group conversations so each character appears only once.
+  const conversationsByCharacter = new Map<
+    string,
+    typeof conversations
+  >();
+
+  for (const conversation of conversations) {
+    const existing =
+      conversationsByCharacter.get(conversation.characterId) ?? [];
+
+    existing.push(conversation);
+    conversationsByCharacter.set(conversation.characterId, existing);
+  }
+
+  const characterGroups = Array.from(
+    conversationsByCharacter.entries(),
+  ).map(([characterId, characterConversations]) => ({
+    characterId,
+    conversations: characterConversations,
+    latestConversation: characterConversations[0],
+    conversationCount: characterConversations.length,
+  }));
+
+  const characterIds = characterGroups.map((group) => group.characterId);
 
   const supabase = await createClient();
 
@@ -103,18 +121,16 @@ export default async function ChatsPage() {
             </p>
           </div>
 
-          {conversations.length > 0 && (
+          {characterGroups.length > 0 && (
             <span className="rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted">
-              {conversations.length}{" "}
-              {conversations.length === 1
-                ? "conversation"
-                : "conversations"}
+              {characterGroups.length}{" "}
+              {characterGroups.length === 1 ? "character" : "characters"}
             </span>
           )}
         </div>
       </header>
 
-      {conversations.length === 0 ? (
+      {characterGroups.length === 0 ? (
         <section className="flex min-h-[360px] flex-col items-center justify-center rounded-3xl border border-dashed border-border bg-surface/40 px-6 py-12 text-center">
           <div className="mb-5 flex size-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
             <svg
@@ -151,30 +167,39 @@ export default async function ChatsPage() {
         <section>
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-foreground">
-              Recent conversations
+              Your characters
             </h2>
 
-            <span className="text-xs text-muted">Newest first</span>
+            <span className="text-xs text-muted">
+              {conversations.length}{" "}
+              {conversations.length === 1
+                ? "total conversation"
+                : "total conversations"}
+            </span>
           </div>
 
           <ul className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border bg-surface">
-            {conversations.map((conversation) => {
+            {characterGroups.map((group) => {
               const characterName =
-                characterNames.get(conversation.characterId) ?? "A character";
+                characterNames.get(group.characterId) ?? "A character";
 
-              const messagePreview = conversation.latestMessage
-                ? conversation.latestMessage.replace(/\s+/g, " ").trim()
+              const latestConversation = group.latestConversation;
+
+              const messagePreview = latestConversation.latestMessage
+                ? latestConversation.latestMessage
+                    .replace(/\s+/g, " ")
+                    .trim()
                 : "Start a new conversation";
 
               return (
-                <li key={conversation.id}>
+                <li key={group.characterId}>
                   <Link
-                    href={`/characters/${conversation.characterId}/chat/${conversation.id}`}
+                    href={`/characters/${group.characterId}/history`}
                     className="group flex items-center gap-3 px-4 py-4 transition-colors hover:bg-surface-raised sm:gap-4 sm:px-5 sm:py-5"
                   >
                     <div className="relative shrink-0">
                       <Avatar
-                        src={characterAvatars.get(conversation.characterId)}
+                        src={characterAvatars.get(group.characterId)}
                         alt={characterName}
                         size="lg"
                       />
@@ -183,16 +208,16 @@ export default async function ChatsPage() {
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <div className="mb-1 flex items-center justify-between gap-3">
+                      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                         <h3 className="truncate text-sm font-semibold text-foreground transition-colors group-hover:text-primary sm:text-base">
                           {characterName}
                         </h3>
 
-                        <span className="shrink-0 text-[11px] text-muted">
-                          {conversation.messageCount}{" "}
-                          {conversation.messageCount === 1
-                            ? "message"
-                            : "messages"}
+                        <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary">
+                          {group.conversationCount}{" "}
+                          {group.conversationCount === 1
+                            ? "conversation"
+                            : "conversations"}
                         </span>
                       </div>
 

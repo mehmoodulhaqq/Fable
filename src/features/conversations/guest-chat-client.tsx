@@ -17,7 +17,13 @@ import {
 } from "@/lib/guest-chat";
 
 /** Ensures a guest session, creates a new conversation, then opens it. */
-export function GuestChatStart({ characterId, prompt = "" }: { characterId: string; prompt?: string }) {
+export function GuestChatStart({
+  characterId,
+  prompt = "",
+}: {
+  characterId: string;
+  prompt?: string;
+}) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
@@ -26,26 +32,43 @@ export function GuestChatStart({ characterId, prompt = "" }: { characterId: stri
     if (started.current) {
       return;
     }
+
     started.current = true;
     let cancelled = false;
+
     void (async () => {
       try {
         const sessionId = getOrCreateSessionId();
+
         if (!sessionId) {
           throw new Error("Guest storage is unavailable.");
         }
+
         await ensureGuestCookie(sessionId);
-        const conversation = createGuestConversation(sessionId, characterId);
+
+        const conversation = createGuestConversation(
+          sessionId,
+          characterId,
+        );
+
         if (!cancelled) {
-          const query = prompt.trim() ? `?prompt=${encodeURIComponent(prompt.slice(0, 4000))}` : "";
-          router.replace(`/characters/${characterId}/chat/${conversation.id}${query}`);
+          const query = prompt.trim()
+            ? `?prompt=${encodeURIComponent(prompt.slice(0, 4000))}`
+            : "";
+
+          router.replace(
+            `/characters/${characterId}/chat/${conversation.id}${query}`,
+          );
         }
       } catch {
         if (!cancelled) {
-          setError("Could not start a guest conversation. Please try again.");
+          setError(
+            "Could not start a guest conversation. Please try again.",
+          );
         }
       }
     })();
+
     return () => {
       cancelled = true;
     };
@@ -67,6 +90,7 @@ export function GuestChatStart({ characterId, prompt = "" }: { characterId: stri
       >
         <span className="sr-only">Starting your chat</span>
       </span>
+
       <p className="text-sm text-muted">Starting your conversation…</p>
     </section>
   );
@@ -91,11 +115,13 @@ export function GuestChatView({
   initialDraft?: string;
 }) {
   const [sessionId, setSessionId] = useState("");
-  const [conversation, setConversation] = useState<GuestConversation | null>(null);
+  const [conversation, setConversation] =
+    useState<GuestConversation | null>(null);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     const id = getOrCreateSessionId();
+
     void ensureGuestCookie(id).finally(() => {
       setSessionId(id);
       setConversation(getGuestConversation(id, conversationId));
@@ -112,6 +138,7 @@ export function GuestChatView({
         >
           <span className="sr-only">Loading conversation</span>
         </span>
+
         <p className="text-sm text-muted">Loading your conversation…</p>
       </section>
     );
@@ -146,13 +173,14 @@ export function GuestChatView({
 
 function conversationSummary(conv: GuestConversation) {
   const last = conv.messages[conv.messages.length - 1];
+
   return {
     count: conv.messages.length,
-    preview: last ? last.content.slice(0, 60) : "No messages yet",
+    preview: last ? last.content.replace(/\s+/g, " ").trim().slice(0, 80) : "",
   };
 }
 
-/** Chats list for guests, read from localStorage. */
+/** Chats list for guests, grouped by character. */
 export function GuestChatsList({
   characterNames,
   characterAvatarUrls = {},
@@ -160,10 +188,12 @@ export function GuestChatsList({
   characterNames: Record<string, string>;
   characterAvatarUrls?: Record<string, string | null>;
 }) {
-  const [conversations, setConversations] = useState<GuestConversation[] | null>(null);
+  const [conversations, setConversations] =
+    useState<GuestConversation[] | null>(null);
 
   useEffect(() => {
     const sessionId = getOrCreateSessionId();
+
     void ensureGuestCookie(sessionId).then(() => {
       setConversations(listGuestConversations(sessionId));
     });
@@ -191,20 +221,83 @@ export function GuestChatsList({
     );
   }
 
+  // Group all guest conversations by character.
+  // The first conversation encountered is used as the latest one.
+  const conversationsByCharacter = new Map<
+    string,
+    GuestConversation[]
+  >();
+
+  for (const conversation of conversations) {
+    const existing =
+      conversationsByCharacter.get(conversation.characterId) ?? [];
+
+    existing.push(conversation);
+    conversationsByCharacter.set(conversation.characterId, existing);
+  }
+
+  const characterGroups = Array.from(
+    conversationsByCharacter.entries(),
+  ).map(([characterId, characterConversations]) => ({
+    characterId,
+    conversations: characterConversations,
+    latestConversation: characterConversations[0],
+    conversationCount: characterConversations.length,
+    totalMessages: characterConversations.reduce(
+      (total, conversation) => total + conversation.messages.length,
+      0,
+    ),
+  }));
+
   return (
     <ul className="mx-auto grid w-full max-w-3xl gap-2.5">
-      {conversations.map((conversation) => {
-        const summary = conversationSummary(conversation);
+      {characterGroups.map((group) => {
+        const summary = conversationSummary(group.latestConversation);
+
         return (
-          <li key={conversation.id}>
+          <li key={group.characterId}>
             <Link
-              href={`/characters/${conversation.characterId}/chat/${conversation.id}`}
-              className="grid gap-1 rounded-lg border border-border bg-surface p-4 transition-colors hover:border-primary/50 hover:bg-surface-raised"
+              href={`/characters/${group.characterId}/history`}
+              className="group flex items-center gap-3 rounded-2xl border border-border bg-surface p-4 transition-all hover:border-primary/50 hover:bg-surface-raised sm:gap-4 sm:p-5"
             >
-              <span className="flex min-w-0 items-center gap-3"><Avatar src={characterAvatarUrls[conversation.characterId]} alt="" size="sm" /><span className="truncate text-sm font-semibold text-foreground">{characterNames[conversation.characterId] ?? "A character"}</span></span>
-              <span className="line-clamp-1 pl-11 text-xs text-muted">
-                {summary.count} message{summary.count === 1 ? "" : "s"}
-                {summary.preview ? ` · Last: ${summary.preview}` : ""}
+              <Avatar
+                src={characterAvatarUrls[group.characterId]}
+                alt={characterNames[group.characterId] ?? "A character"}
+                size="lg"
+              />
+
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="truncate text-sm font-semibold text-foreground transition-colors group-hover:text-primary">
+                    {characterNames[group.characterId] ?? "A character"}
+                  </span>
+
+                  <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary">
+                    {group.conversationCount}{" "}
+                    {group.conversationCount === 1
+                      ? "conversation"
+                      : "conversations"}
+                  </span>
+                </span>
+
+                <span className="mt-1 block line-clamp-1 text-xs text-muted">
+                  {summary.preview || "No messages yet"}
+                </span>
+              </span>
+
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted transition-all group-hover:bg-primary/10 group-hover:text-primary">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  className="size-5"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
               </span>
             </Link>
           </li>
@@ -215,15 +308,21 @@ export function GuestChatsList({
 }
 
 /** Per-character history list for guests. */
-export function GuestHistoryList({ characterId }: { characterId: string }) {
-  const [conversations, setConversations] = useState<GuestConversation[] | null>(null);
+export function GuestHistoryList({
+  characterId,
+}: {
+  characterId: string;
+}) {
+  const [conversations, setConversations] =
+    useState<GuestConversation[] | null>(null);
 
   useEffect(() => {
     const sessionId = getOrCreateSessionId();
+
     void ensureGuestCookie(sessionId).then(() => {
       setConversations(
         listGuestConversations(sessionId).filter(
-          (conv) => conv.characterId === characterId,
+          (conversation) => conversation.characterId === characterId,
         ),
       );
     });
@@ -255,6 +354,7 @@ export function GuestHistoryList({ characterId }: { characterId: string }) {
     <ul className="mx-auto grid w-full max-w-3xl gap-2.5">
       {conversations.map((conversation) => {
         const summary = conversationSummary(conversation);
+
         return (
           <li key={conversation.id}>
             <Link
@@ -264,8 +364,10 @@ export function GuestHistoryList({ characterId }: { characterId: string }) {
               <span className="text-sm font-semibold text-foreground">
                 {summary.count} message{summary.count === 1 ? "" : "s"}
               </span>
+
               <span className="text-xs text-muted">
-                Started {new Date(conversation.startedAt).toLocaleDateString()}
+                Started{" "}
+                {new Date(conversation.startedAt).toLocaleDateString()}
               </span>
             </Link>
           </li>
