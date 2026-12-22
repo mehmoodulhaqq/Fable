@@ -1,7 +1,8 @@
-
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
 
 const STORAGE_KEY = "fable.chat.style";
 
@@ -39,6 +40,8 @@ const PRESETS = [
 type ChatStyle = (typeof PRESETS)[number]["name"];
 
 export default function StylePage() {
+  const router = useRouter();
+
   const [selected, setSelected] = useState<ChatStyle>(() => {
     if (typeof window === "undefined") {
       return "Warm";
@@ -70,6 +73,15 @@ export default function StylePage() {
 
   return (
     <main className="relative mx-auto grid w-full max-w-5xl gap-9 pb-10 sm:gap-11">
+      <button
+        type="button"
+        onClick={() => router.back()}
+        className="inline-flex w-fit items-center gap-2 rounded-xl border border-border/70 bg-surface px-3.5 py-2.5 text-sm font-medium text-muted transition-colors hover:border-primary/30 hover:bg-surface-raised hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      >
+        <ArrowLeft className="size-4" />
+        Back
+      </button>
+
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -right-24 -top-20 -z-10 size-72 rounded-full bg-primary/10 blur-[110px]"
@@ -130,7 +142,9 @@ export default function StylePage() {
                 <div
                   aria-hidden="true"
                   className={`pointer-events-none absolute -right-12 -top-16 -z-10 size-40 rounded-full bg-linear-to-br ${preset.accent} blur-2xl transition-opacity ${
-                    isSelected ? "opacity-100" : "opacity-40 group-hover:opacity-80"
+                    isSelected
+                      ? "opacity-100"
+                      : "opacity-40 group-hover:opacity-80"
                   }`}
                 />
 

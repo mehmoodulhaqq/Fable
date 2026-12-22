@@ -1,4 +1,3 @@
-
 "use client";
 
 import Link from "next/link";
@@ -63,10 +62,13 @@ export function CharacterWorkspaceNav({
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  // Extract the conversation ID from the chat URL.
-  // Example: /characters/abc/chat/xyz
-  const pathSegments = pathname.split("/");
+  // Chat Style is a separate nested screen.
+  if (pathname.endsWith("/style")) {
+    return null;
+  }
 
+  // Extract the conversation ID from the chat URL.
+  const pathSegments = pathname.split("/");
   const chatIndex = pathSegments.indexOf("chat");
 
   const conversationIdFromPath =

@@ -1,4 +1,3 @@
-
 "use client";
 
 import type { ReactNode } from "react";
@@ -12,7 +11,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
   const isCharacterWorkspaceRoute =
-    /^\/characters\/[^/]+\/(?:chat\/[^/]+|memory|info|history)$/.test(
+    /^\/characters\/[^/]+\/(?:chat\/[^/]+|memory|info|history|style)$/.test(
       pathname,
     );
 

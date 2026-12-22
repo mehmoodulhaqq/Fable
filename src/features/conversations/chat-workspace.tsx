@@ -1,9 +1,14 @@
 
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 
 import { Avatar } from "@/components/avatar";
 import { ConfirmDialog } from "@/components/dialogs";
@@ -29,15 +34,12 @@ interface DisplayMessage {
 type Rating = "like" | "dislike";
 
 type IconName =
-  | "more"
-  | "trash"
   | "send"
   | "copy"
   | "retry"
   | "like"
   | "dislike"
-  | "sparkle"
-  | "plus";
+  | "sparkle";
 
 function Icon({
   name,
@@ -47,18 +49,6 @@ function Icon({
   className?: string;
 }) {
   const paths = {
-    more: (
-      <>
-        <circle cx="5" cy="12" r="1" />
-        <circle cx="12" cy="12" r="1" />
-        <circle cx="19" cy="12" r="1" />
-      </>
-    ),
-    trash: (
-      <>
-        <path d="M4 7h16M10 11v6M14 11v6M5 7l1 14h12l1-14M9 7V4h6v3" />
-      </>
-    ),
     send: (
       <>
         <path d="m5 12 14-7-4 14-3-6-7-1Z" />
@@ -89,7 +79,6 @@ function Icon({
         <path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z" />
       </>
     ),
-    plus: <path d="M12 5v14M5 12h14" />,
   };
 
   return (
@@ -162,9 +151,6 @@ export function ChatWorkspace({
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-
-  const styleHref = `/characters/${characterId}/style`;
 
   // Reset the workspace when navigating to another conversation.
   useEffect(() => {
@@ -181,10 +167,10 @@ export function ChatWorkspace({
     setCopied(null);
     setCopyError(null);
     setDeleteError(null);
-    setMenuOpen(false);
     setConfirmDelete(false);
   }, [conversation.id, conversation.messages, initialDraft]);
 
+  // Scroll to the latest message.
   useEffect(() => {
     bottomRef.current?.scrollIntoView({
       behavior: "smooth",
@@ -192,6 +178,7 @@ export function ChatWorkspace({
     });
   }, [messages, sending]);
 
+  // Automatically resize the message composer.
   useEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
@@ -200,12 +187,11 @@ export function ChatWorkspace({
     textarea.style.height = `${Math.min(textarea.scrollHeight, 144)}px`;
   }, [draft]);
 
-  async function handleNewChat() {
+  const handleNewChatAction = useCallback(async () => {
     if (creatingConversation || sending || deleting) return;
 
     setCreatingConversation(true);
     setError(null);
-    setMenuOpen(false);
 
     try {
       let newConversationId: string;
@@ -273,12 +259,40 @@ export function ChatWorkspace({
     } finally {
       setCreatingConversation(false);
     }
-  }
+  }, [
+    characterId,
+    creatingConversation,
+    deleting,
+    mode,
+    router,
+    sending,
+    sessionId,
+  ]);
+
+  // Connect the shared header menu to the existing chat actions.
+  useEffect(() => {
+    function handleNewChat() {
+      void handleNewChatAction();
+    }
+
+    function handleDeleteChat() {
+      setConfirmDelete(true);
+    }
+
+    window.addEventListener("fable:chat:new", handleNewChat);
+    window.addEventListener("fable:chat:delete", handleDeleteChat);
+
+    return () => {
+      window.removeEventListener("fable:chat:new", handleNewChat);
+      window.removeEventListener("fable:chat:delete", handleDeleteChat);
+    };
+  }, [handleNewChatAction]);
 
   async function sendMessage(
     text: string,
     uptoIndex?: number,
     retryMessageId?: string,
+    isGreeting = false,
   ) {
     if (!text.trim() || sending || creatingConversation) return;
 
@@ -299,9 +313,13 @@ export function ChatWorkspace({
     const streamingMessageId = `streaming-${Date.now()}`;
     const previousMessages = messages;
 
-    // For normal messages, append the new user message.
-    // For retries, replace the old response and later messages immediately.
-    setMessages([...baseMessages, optimisticMessage]);
+    // Greetings should not appear as user messages.
+    // Normal messages and retries retain their existing behavior.
+    if (isGreeting) {
+      setMessages(baseMessages);
+    } else {
+      setMessages([...baseMessages, optimisticMessage]);
+    }
 
     try {
       const body: Record<string, unknown> = {
@@ -309,6 +327,10 @@ export function ChatWorkspace({
         message: text.trim(),
         conversationId: conversation.id,
       };
+
+      if (isGreeting) {
+        body.greeting = true;
+      }
 
       if (retryMessageId) {
         body.retryMessageId = retryMessageId;
@@ -603,76 +625,6 @@ export function ChatWorkspace({
         <div className="absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.035)_1px,transparent_1px)] [background-size:28px_28px] opacity-30" />
       </div>
 
-      {/* Chat-specific options toolbar */}
-      <div className="relative z-30 flex shrink-0 items-center justify-end px-4 py-2 sm:px-8 lg:px-12">
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setMenuOpen((value) => !value)}
-            aria-expanded={menuOpen}
-            aria-label="More chat options"
-            className={cn(
-              "flex size-10 items-center justify-center rounded-full text-muted transition hover:bg-surface hover:text-foreground sm:size-11",
-              menuOpen && "bg-surface text-foreground",
-            )}
-          >
-            <Icon name="more" />
-          </button>
-
-          {menuOpen && (
-            <>
-              <button
-                type="button"
-                aria-label="Close options menu"
-                className="fixed inset-0 z-40 cursor-default"
-                onClick={() => setMenuOpen(false)}
-              />
-
-              <div className="absolute right-0 top-12 z-50 w-56 rounded-2xl border border-border/70 bg-surface/95 p-1.5 shadow-2xl shadow-black/20 backdrop-blur-2xl">
-                <Link
-                  href={styleHref}
-                  onClick={() => setMenuOpen(false)}
-                  className="block rounded-xl px-3 py-2.5 text-sm text-foreground transition hover:bg-surface-raised"
-                >
-                  Chat style
-                </Link>
-
-                <button
-                  type="button"
-                  onClick={() => void handleNewChat()}
-                  disabled={creatingConversation || sending || deleting}
-                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-foreground transition hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {creatingConversation ? (
-                    <span
-                      aria-hidden="true"
-                      className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent"
-                    />
-                  ) : (
-                    <Icon name="plus" className="size-4" />
-                  )}
-                  {creatingConversation ? "Creating new chat…" : "New chat"}
-                </button>
-
-                <div className="my-1 border-t border-border/70" />
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setConfirmDelete(true);
-                  }}
-                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-danger transition hover:bg-danger/10"
-                >
-                  <Icon name="trash" className="size-4" />
-                  Delete conversation
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-
       {/* Conversation */}
       <main className="relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth px-4 pb-8 pt-4 sm:px-8 sm:pt-6 lg:px-12">
         {messages.length === 0 ? (
@@ -712,8 +664,10 @@ export function ChatWorkspace({
                   <button
                     key={starter}
                     type="button"
-                    disabled={sending}
-                    onClick={() => void sendMessage(starter)}
+                    disabled={sending || creatingConversation}
+                    onClick={() =>
+                      void sendMessage(starter, undefined, undefined, true)
+                    }
                     className="group flex min-h-[76px] items-center justify-between gap-4 rounded-2xl border border-border/70 bg-surface/40 px-5 py-4 text-left text-sm leading-6 text-foreground backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-surface/80 hover:shadow-lg hover:shadow-primary/5 disabled:opacity-50 sm:px-6"
                   >
                     <span className="flex min-w-0 items-center gap-4">

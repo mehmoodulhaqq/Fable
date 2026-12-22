@@ -222,7 +222,10 @@ export async function POST(request: Request) {
       conversationId,
       history,
       retryMessageId,
+      greeting,
     } = body as Record<string, unknown>;
+
+    const isGreeting = greeting === true;
 
     if (typeof characterId !== "string" || !characterId.trim()) {
       return NextResponse.json(
@@ -234,6 +237,13 @@ export async function POST(request: Request) {
     if (typeof message !== "string" || !message.trim()) {
       return NextResponse.json(
         { error: "A message is required." },
+        { status: 400 },
+      );
+    }
+
+    if (isGreeting && retryMessageId) {
+      return NextResponse.json(
+        { error: "A greeting cannot be retried as a user message." },
         { status: 400 },
       );
     }
@@ -446,12 +456,16 @@ export async function POST(request: Request) {
     });
     timing.mark("promptBuildMs", stageStartedAt);
 
-    const userMessage: IncomingMessage = {
-      id: crypto.randomUUID(),
-      role: "user",
-      content: trimmedMessage,
-      createdAt: new Date().toISOString(),
-    };
+    // Starter prompts are instructions for the character's first
+    // response, not messages written by the user.
+    const userMessage: IncomingMessage | null = isGreeting
+      ? null
+      : {
+          id: crypto.randomUUID(),
+          role: "user",
+          content: trimmedMessage,
+          createdAt: new Date().toISOString(),
+        };
 
     const assistantMessageId = crypto.randomUUID();
 
@@ -498,7 +512,7 @@ export async function POST(request: Request) {
       if (isGuest) {
         const messages = [
           ...guestPreviousMessages,
-          userMessage,
+          ...(userMessage ? [userMessage] : []),
           assistantMessage,
         ];
 
@@ -552,11 +566,13 @@ export async function POST(request: Request) {
         );
       }
 
-      await addUserMessage(
-        userId,
-        conversation.id,
-        trimmedMessage,
-      );
+      if (userMessage) {
+        await addUserMessage(
+          userId,
+          conversation.id,
+          trimmedMessage,
+        );
+      }
 
       await addAssistantMessage(
         conversation.id,
