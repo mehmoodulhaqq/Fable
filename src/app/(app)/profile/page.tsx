@@ -1,4 +1,3 @@
-
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -73,6 +72,12 @@ export default async function OwnProfilePage() {
       description: "Bring a new character to life",
       href: "/characters/new",
       icon: "＋",
+    },
+    {
+      label: "My Characters",
+      description: "View and manage your characters",
+      href: "/characters/my",
+      icon: "♙",
     },
   ];
 
