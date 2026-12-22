@@ -1,4 +1,3 @@
-
 "use client";
 
 import Link from "next/link";
@@ -10,7 +9,10 @@ import { ConfirmDialog } from "@/components/dialogs";
 import { Button, TextArea } from "@/components/form-controls";
 import { cn } from "@/lib/utils";
 import {
+  createGuestConversation,
   deleteGuestConversation,
+  ensureGuestCookie,
+  getOrCreateSessionId,
   saveGuestConversation,
   type GuestConversation,
 } from "@/lib/guest-chat";
@@ -25,6 +27,7 @@ interface DisplayMessage {
 }
 
 type Rating = "like" | "dislike";
+
 type IconName =
   | "back"
   | "history"
@@ -37,7 +40,8 @@ type IconName =
   | "retry"
   | "like"
   | "dislike"
-  | "sparkle";
+  | "sparkle"
+  | "plus";
 
 function Icon({
   name,
@@ -109,6 +113,7 @@ function Icon({
         <path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z" />
       </>
     ),
+    plus: <path d="M12 5v14M5 12h14" />,
   };
 
   return (
@@ -166,12 +171,14 @@ export function ChatWorkspace({
   const router = useRouter();
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const activeConversationIdRef = useRef(conversation.id);
 
   const [messages, setMessages] = useState<DisplayMessage[]>(
     conversation.messages,
   );
   const [draft, setDraft] = useState(initialDraft.slice(0, 4000));
   const [sending, setSending] = useState(false);
+  const [creatingConversation, setCreatingConversation] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ratings, setRatings] = useState<Record<string, Rating>>({});
   const [copied, setCopied] = useState<string | null>(null);
@@ -181,11 +188,28 @@ export function ChatWorkspace({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const chatHref = `/characters/${characterId}/chat/${conversation.id}`;
   const memoryHref = `/characters/${characterId}/memory`;
   const infoHref = `/characters/${characterId}/info`;
-  const historyHref = `/characters/${characterId}/history`;
   const styleHref = `/characters/${characterId}/style`;
+
+  // Reset the workspace when navigating to another conversation.
+  useEffect(() => {
+    if (activeConversationIdRef.current === conversation.id) {
+      return;
+    }
+
+    activeConversationIdRef.current = conversation.id;
+
+    setMessages(conversation.messages);
+    setDraft(initialDraft.slice(0, 4000));
+    setError(null);
+    setRatings({});
+    setCopied(null);
+    setCopyError(null);
+    setDeleteError(null);
+    setMenuOpen(false);
+    setConfirmDelete(false);
+  }, [conversation.id, conversation.messages, initialDraft]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({
@@ -202,12 +226,87 @@ export function ChatWorkspace({
     textarea.style.height = `${Math.min(textarea.scrollHeight, 144)}px`;
   }, [draft]);
 
+  async function handleNewChat() {
+    if (creatingConversation || sending || deleting) return;
+
+    setCreatingConversation(true);
+    setError(null);
+    setMenuOpen(false);
+
+    try {
+      let newConversationId: string;
+
+      if (mode === "guest") {
+        const activeSessionId = sessionId || getOrCreateSessionId();
+
+        ensureGuestCookie(activeSessionId);
+
+        const newConversation = createGuestConversation(
+          activeSessionId,
+          characterId,
+        );
+
+        newConversationId = newConversation.id;
+      } else {
+        const response = await fetch("/api/conversations", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ characterId }),
+        });
+
+        const payload: unknown = await response.json().catch(() => null);
+
+        if (!response.ok) {
+          const message =
+            payload && typeof payload === "object"
+              ? (payload as { error?: unknown }).error
+              : undefined;
+
+          throw new Error(
+            typeof message === "string"
+              ? message
+              : "Could not create a new conversation.",
+          );
+        }
+
+        const createdConversationId =
+          payload && typeof payload === "object"
+            ? (payload as { conversationId?: unknown }).conversationId
+            : undefined;
+
+        if (
+          typeof createdConversationId !== "string" ||
+          !createdConversationId
+        ) {
+          throw new Error("The server did not return a conversation ID.");
+        }
+
+        newConversationId = createdConversationId;
+      }
+
+      router.push(
+        `/characters/${characterId}/chat/${newConversationId}`,
+      );
+      router.refresh();
+    } catch (failure) {
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Could not create a new conversation. Try again.",
+      );
+    } finally {
+      setCreatingConversation(false);
+    }
+  }
+
   async function sendMessage(
     text: string,
     uptoIndex?: number,
     retryMessageId?: string,
   ) {
-    if (!text.trim() || sending) return;
+    if (!text.trim() || sending || creatingConversation) return;
 
     setSending(true);
     setError(null);
@@ -226,9 +325,9 @@ export function ChatWorkspace({
     const streamingMessageId = `streaming-${Date.now()}`;
     const previousMessages = messages;
 
-    if (!retryMessageId) {
-      setMessages((current) => [...current, optimisticMessage]);
-    }
+    // For normal messages, append the new user message.
+    // For retries, replace the old response and later messages immediately.
+    setMessages([...baseMessages, optimisticMessage]);
 
     try {
       const body: Record<string, unknown> = {
@@ -431,12 +530,22 @@ export function ChatWorkspace({
     void sendMessage(draft);
   }
 
+  // Find the nearest preceding user message, rather than assuming
+  // it is immediately before the assistant response.
   function handleRetry(message: DisplayMessage, index: number) {
-    const previous = messages[index - 1];
+    if (message.role !== "assistant" || sending) return;
 
-    if (previous?.role !== "user" || sending) return;
+    let userIndex = index - 1;
 
-    void sendMessage(previous.content, index - 1, message.id);
+    while (userIndex >= 0 && messages[userIndex].role !== "user") {
+      userIndex--;
+    }
+
+    if (userIndex < 0) return;
+
+    const userMessage = messages[userIndex];
+
+    void sendMessage(userMessage.content, userIndex, message.id);
   }
 
   function setRating(messageId: string, rating: Rating) {
@@ -574,7 +683,7 @@ export function ChatWorkspace({
                 onClick={() => setMenuOpen(false)}
               />
 
-              <div className="absolute right-0 top-12 z-50 w-52 rounded-2xl border border-border/70 bg-surface/95 p-1.5 shadow-2xl shadow-black/20 backdrop-blur-2xl">
+              <div className="absolute right-0 top-12 z-50 w-56 rounded-2xl border border-border/70 bg-surface/95 p-1.5 shadow-2xl shadow-black/20 backdrop-blur-2xl">
                 <Link
                   href={styleHref}
                   onClick={() => setMenuOpen(false)}
@@ -582,6 +691,25 @@ export function ChatWorkspace({
                 >
                   Chat style
                 </Link>
+
+                <button
+                  type="button"
+                  onClick={() => void handleNewChat()}
+                  disabled={creatingConversation || sending || deleting}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-foreground transition hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {creatingConversation ? (
+                    <span
+                      aria-hidden="true"
+                      className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+                    />
+                  ) : (
+                    <Icon name="plus" className="size-4" />
+                  )}
+                  {creatingConversation ? "Creating new chat…" : "New chat"}
+                </button>
+
+                <div className="my-1 border-t border-border/70" />
 
                 <button
                   type="button"
@@ -684,11 +812,7 @@ export function ChatWorkspace({
                 >
                   {!isUser && (
                     <div className="mt-1 hidden shrink-0 sm:block">
-                      <Avatar
-                        src={characterAvatarUrl}
-                        alt=""
-                        size="md"
-                      />
+                      <Avatar src={characterAvatarUrl} alt="" size="md" />
                     </div>
                   )}
 
@@ -785,11 +909,7 @@ export function ChatWorkspace({
             {sending && (
               <div className="flex items-start gap-3 sm:gap-5">
                 <div className="hidden shrink-0 sm:block">
-                  <Avatar
-                    src={characterAvatarUrl}
-                    alt=""
-                    size="md"
-                  />
+                  <Avatar src={characterAvatarUrl} alt="" size="md" />
                 </div>
 
                 <div className="pt-1">
@@ -876,12 +996,23 @@ export function ChatWorkspace({
 
             <Button
               type="submit"
-              loading={sending}
               disabled={!draft.trim() || sending}
-              className="mb-0.5 flex size-11 shrink-0 items-center justify-center !rounded-full !p-0 shadow-lg shadow-primary/20 sm:size-12"
-              aria-label="Send message"
+              className={cn(
+                "mb-0.5 flex size-11 shrink-0 items-center justify-center !rounded-full !p-0 shadow-lg shadow-primary/20 sm:size-12",
+                "disabled:opacity-100",
+                sending && "cursor-wait",
+              )}
+              aria-label={sending ? "Sending message" : "Send message"}
+              aria-busy={sending}
             >
-              <Icon name="send" className="size-[18px]" />
+              {sending ? (
+                <span
+                  aria-hidden="true"
+                  className="size-[18px] animate-spin rounded-full border-2 border-current border-t-transparent"
+                />
+              ) : (
+                <Icon name="send" className="size-[18px]" />
+              )}
             </Button>
           </form>
 

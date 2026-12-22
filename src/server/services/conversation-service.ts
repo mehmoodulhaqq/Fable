@@ -1,4 +1,3 @@
-
 import { createClient } from "@/lib/supabase/server";
 
 export interface ConversationMessage {
@@ -323,6 +322,40 @@ export async function ensureConversationForCharacter(
 
     return conversation;
   }
+
+  const { data: created, error } = await supabase
+    .from("conversations")
+    .insert({
+      character_id: characterId,
+      creator_id: userId,
+    })
+    .select("id, character_id, started_at, updated_at")
+    .single();
+
+  if (error || !created) {
+    throw error ?? new Error("Could not create the conversation.");
+  }
+
+  const conversation = await loadConversation(userId, created.id);
+
+  if (!conversation) {
+    throw new Error("Could not load the conversation.");
+  }
+
+  return conversation;
+}
+
+/**
+ * Always creates a new conversation for the specified character.
+ *
+ * Unlike ensureConversationForCharacter(), this function does not
+ * search for or reuse an existing conversation.
+ */
+export async function createConversationForCharacter(
+  userId: string,
+  characterId: string,
+): Promise<Conversation> {
+  const supabase = await createClient();
 
   const { data: created, error } = await supabase
     .from("conversations")
