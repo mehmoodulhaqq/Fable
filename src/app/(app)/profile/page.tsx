@@ -116,8 +116,8 @@ export default async function OwnProfilePage() {
             <div className="absolute -bottom-20 left-1/4 h-40 w-40 rounded-full bg-primary/20 blur-3xl" />
           </div>
 
-          <div className="px-5 pb-6 sm:px-8 sm:pb-8">
-            <div className="-mt-12 flex min-w-0 flex-col gap-4 sm:-mt-14 sm:flex-row sm:items-end sm:gap-5">
+          <div className="relative z-10 px-5 pb-6 sm:px-8 sm:pb-8">
+            <div className="relative -mt-12 flex min-w-0 flex-col gap-4 sm:-mt-14 sm:flex-row sm:items-end sm:gap-5">
               <div className="w-fit rounded-full border-4 border-surface bg-surface shadow-xl">
                 <Avatar
                   src={profile.profile.avatarUrl}
