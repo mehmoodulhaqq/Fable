@@ -104,13 +104,13 @@ export default async function HomePage({
           </p>
 
           <div className="mt-5 flex flex-col gap-2.5 sm:mt-9 sm:flex-row sm:items-center sm:gap-3">
-            <Link
+            <a
               href="#discover"
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-primary-contrast shadow-lg shadow-primary/20 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary/25 active:scale-[0.98] sm:min-h-12 sm:px-7"
             >
               Explore characters
               <span aria-hidden="true">↗</span>
-            </Link>
+            </a>
 
             <Link
               href="/characters/new"

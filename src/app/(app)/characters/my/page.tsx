@@ -1,3 +1,4 @@
+
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -57,6 +58,14 @@ export default async function MyCharactersPage() {
         className="pointer-events-none absolute left-1/2 top-0 -z-10 size-80 -translate-x-1/2 rounded-full bg-primary/10 blur-[130px]"
       />
 
+      <Link
+        href="/profile"
+        className="mb-7 inline-flex items-center gap-2 text-sm font-medium text-muted transition-colors hover:text-primary"
+      >
+        <span aria-hidden="true">←</span>
+        Back to profile
+      </Link>
+
       <header className="mb-8 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">
@@ -96,14 +105,6 @@ export default async function MyCharactersPage() {
             {characters.length === 1 ? "character" : "characters"} created
           </p>
         </div>
-
-        <Link
-          href="/profile"
-          className="inline-flex items-center gap-2 text-sm font-medium text-muted transition-colors hover:text-primary"
-        >
-          <span aria-hidden="true">←</span>
-          Back to profile
-        </Link>
       </div>
 
       <MyCharactersList characters={characters} />

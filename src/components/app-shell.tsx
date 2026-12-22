@@ -11,10 +11,22 @@ import { Sidebar } from "@/components/sidebar";
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
+  const isMyCharactersRoute = pathname === "/characters/my";
+
   const isCharacterWorkspaceRoute =
     /^\/characters\/[^/]+\/(?:chat(?:\/[^/]+)?|memory|info|history|style)$/.test(
       pathname,
     );
+
+  if (isMyCharactersRoute) {
+    return (
+      <div className="min-h-dvh w-full bg-background">
+        <main id="main-content" className="min-h-dvh w-full">
+          {children}
+        </main>
+      </div>
+    );
+  }
 
   if (isCharacterWorkspaceRoute) {
     return (
@@ -30,7 +42,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col overflow-x-hidden bg-background">
+    <div className="flex min-h-dvh flex-col overflow-x-clip bg-background">
       <TopBar />
 
       <div className="flex min-h-0 flex-1">
