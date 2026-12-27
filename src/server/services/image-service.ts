@@ -17,7 +17,10 @@ const MAX_PROVIDER_PROMPT_LENGTH = 2048;
 const MAX_CHAT_FINAL_PROMPT_LENGTH = 2000;
 
 const REQUEST_TIMEOUT_MS = 60_000;
-const HORDE_IMAGE_TIMEOUT_MS = 180_000;
+
+// AI Horde is only used as a conversation-image fallback.
+const HORDE_IMAGE_TIMEOUT_MS = 45_000;
+const HORDE_CLEANUP_TIMEOUT_MS = 1_000;
 const HORDE_POLL_INTERVAL_MS = 2_000;
 
 export class ImageGenerationError extends Error {
@@ -91,14 +94,11 @@ export function isImageGenerationConfigured(): boolean {
 }
 
 /**
- * Chat image generation can use either provider.
- * Other image-generation features still use Cloudflare only.
+ * Cloudflare is required for chat image generation.
+ * AI Horde is strictly a fallback, never the primary provider.
  */
 export function isChatImageGenerationConfigured(): boolean {
-  return (
-    isCloudflareImageConfigured() ||
-    getHordeConfig() !== null
-  );
+  return isCloudflareImageConfigured();
 }
 
 function getHordeConfig(): HordeConfig | null {
@@ -351,26 +351,61 @@ async function readHordeJson<T>(
   return payload as T;
 }
 
+function getHordeRemainingTime(deadline: number): number {
+  const remaining = deadline - Date.now();
+
+  if (remaining <= 0) {
+    throw new ImageGenerationError(
+      "AI Horde is taking too long to generate this image. Please try again.",
+      503,
+    );
+  }
+
+  return remaining;
+}
+
+async function fetchHordeWithDeadline(
+  input: string,
+  init: RequestInit,
+  deadline: number,
+  maximumTimeout = 15_000,
+): Promise<Response> {
+  const timeout = Math.min(
+    maximumTimeout,
+    getHordeRemainingTime(deadline),
+  );
+
+  return fetch(input, {
+    ...init,
+    signal: AbortSignal.timeout(timeout),
+    cache: "no-store",
+  });
+}
+
 /**
  * Only submit models configured in the environment that currently
  * have at least one online worker.
  */
 async function getAvailableHordeModels(
   config: HordeConfig,
+  deadline: number,
 ): Promise<string[]> {
   let response: Response;
 
   try {
-    response = await fetch(
+    response = await fetchHordeWithDeadline(
       `${AI_HORDE_API_ENDPOINT}/status/models`,
       {
         method: "GET",
         headers: getHordeHeaders(config),
-        signal: AbortSignal.timeout(15_000),
-        cache: "no-store",
       },
+      deadline,
     );
   } catch (error) {
+    if (error instanceof ImageGenerationError) {
+      throw error;
+    }
+
     console.error("Could not retrieve AI Horde model availability", error);
 
     throw new ImageGenerationError(
@@ -407,6 +442,7 @@ async function getAvailableHordeModels(
 
 async function downloadHordeImage(
   imageValue: string,
+  deadline: number,
 ): Promise<GeneratedImage> {
   if (!imageValue.trim()) {
     throw new ImageGenerationError(
@@ -440,12 +476,17 @@ async function downloadHordeImage(
   let response: Response;
 
   try {
-    response = await fetch(imageValue, {
-      method: "GET",
-      signal: AbortSignal.timeout(30_000),
-      cache: "no-store",
-    });
+    response = await fetchHordeWithDeadline(
+      imageValue,
+      { method: "GET" },
+      deadline,
+      30_000,
+    );
   } catch (error) {
+    if (error instanceof ImageGenerationError) {
+      throw error;
+    }
+
     console.error("Could not download the AI Horde image", error);
 
     throw new ImageGenerationError(
@@ -501,6 +542,12 @@ async function generateWithHorde(
   prompt: string,
   config: HordeConfig,
 ): Promise<GeneratedImage> {
+  // Reserve a short cleanup window for best-effort cancellation.
+  const deadline =
+    Date.now() +
+    HORDE_IMAGE_TIMEOUT_MS -
+    HORDE_CLEANUP_TIMEOUT_MS;
+
   const cleanPrompt = limitPromptLength(
     prompt,
     MAX_PROVIDER_PROMPT_LENGTH,
@@ -512,7 +559,10 @@ async function generateWithHorde(
     );
   }
 
-  const availableModels = await getAvailableHordeModels(config);
+  const availableModels = await getAvailableHordeModels(
+    config,
+    deadline,
+  );
 
   if (availableModels.length === 0) {
     throw new ImageGenerationError(
@@ -524,7 +574,7 @@ async function generateWithHorde(
   let submitResponse: Response;
 
   try {
-    submitResponse = await fetch(
+    submitResponse = await fetchHordeWithDeadline(
       `${AI_HORDE_API_ENDPOINT}/generate/async`,
       {
         method: "POST",
@@ -543,10 +593,15 @@ async function generateWithHorde(
           censor_nsfw: false,
           r2: true,
         }),
-        signal: AbortSignal.timeout(30_000),
       },
+      deadline,
+      30_000,
     );
   } catch (error) {
+    if (error instanceof ImageGenerationError) {
+      throw error;
+    }
+
     console.error("Could not submit the AI Horde image request", error);
 
     throw new ImageGenerationError(
@@ -569,28 +624,38 @@ async function generateWithHorde(
   }
 
   const requestId = submission.id;
-  const startedAt = Date.now();
-
   let completed = false;
 
-  while (Date.now() - startedAt < HORDE_IMAGE_TIMEOUT_MS) {
+  while (Date.now() < deadline) {
+    const remaining = deadline - Date.now();
+
     await new Promise((resolve) =>
-      setTimeout(resolve, HORDE_POLL_INTERVAL_MS),
+      setTimeout(
+        resolve,
+        Math.min(HORDE_POLL_INTERVAL_MS, remaining),
+      ),
     );
+
+    if (Date.now() >= deadline) {
+      break;
+    }
 
     let checkResponse: Response;
 
     try {
-      checkResponse = await fetch(
+      checkResponse = await fetchHordeWithDeadline(
         `${AI_HORDE_API_ENDPOINT}/generate/check/${encodeURIComponent(requestId)}`,
         {
           method: "GET",
           headers: getHordeHeaders(config),
-          signal: AbortSignal.timeout(15_000),
-          cache: "no-store",
         },
+        deadline,
       );
     } catch (error) {
+      if (error instanceof ImageGenerationError) {
+        throw error;
+      }
+
       console.error("Could not check AI Horde generation status", error);
 
       throw new ImageGenerationError(
@@ -632,7 +697,7 @@ async function generateWithHorde(
         {
           method: "DELETE",
           headers: getHordeHeaders(config),
-          signal: AbortSignal.timeout(10_000),
+          signal: AbortSignal.timeout(HORDE_CLEANUP_TIMEOUT_MS),
         },
       );
     } catch {
@@ -648,16 +713,20 @@ async function generateWithHorde(
   let statusResponse: Response;
 
   try {
-    statusResponse = await fetch(
+    statusResponse = await fetchHordeWithDeadline(
       `${AI_HORDE_API_ENDPOINT}/generate/status/${encodeURIComponent(requestId)}`,
       {
         method: "GET",
         headers: getHordeHeaders(config),
-        signal: AbortSignal.timeout(20_000),
-        cache: "no-store",
       },
+      deadline,
+      20_000,
     );
   } catch (error) {
+    if (error instanceof ImageGenerationError) {
+      throw error;
+    }
+
     console.error("Could not retrieve the AI Horde image", error);
 
     throw new ImageGenerationError(
@@ -689,7 +758,7 @@ async function generateWithHorde(
     );
   }
 
-  return downloadHordeImage(generatedImage.img);
+  return downloadHordeImage(generatedImage.img, deadline);
 }
 
 /**

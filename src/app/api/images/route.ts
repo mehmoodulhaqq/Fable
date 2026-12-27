@@ -97,41 +97,6 @@ function parseImageMessage(content: string): {
   }
 }
 
-/**
- * Counts previous /imagine commands in this conversation.
- *
- * The current request is saved before generation starts, so failed
- * provider attempts also count toward the next provider selection.
- */
-function getNextChatImageProvider(
-  conversationMessages: {
-    role: string;
-    content: string;
-  }[],
-): {
-  preferred: ChatImageProvider;
-  fallback: ChatImageProvider;
-  requestNumber: number;
-} {
-  const previousRequests = conversationMessages.filter(
-    (message) =>
-      message.role === "user" &&
-      /^\/imagine(?:\s+[\s\S]*)?$/i.test(message.content.trim()),
-  ).length;
-
-  const requestNumber = previousRequests + 1;
-
-  const preferred: ChatImageProvider =
-    requestNumber % 2 === 1 ? "cloudflare" : "ai-horde";
-
-  return {
-    preferred,
-    fallback:
-      preferred === "cloudflare" ? "ai-horde" : "cloudflare",
-    requestNumber,
-  };
-}
-
 export async function POST(request: Request) {
   if (!isSupabaseConfigured()) {
     return NextResponse.json(
@@ -367,7 +332,7 @@ export async function POST(request: Request) {
 
       if (!isChatImageGenerationConfigured()) {
         return NextResponse.json(
-          { error: "No chat image provider is configured." },
+          { error: "Cloudflare image generation is not configured." },
           { status: 503 },
         );
       }
@@ -389,14 +354,8 @@ export async function POST(request: Request) {
         character,
       );
 
-      // Determine the provider from this conversation's previous
-      // /imagine requests. The first request uses Cloudflare.
-      const providerSelection = getNextChatImageProvider(
-        conversation.messages,
-      );
-
       // Save the command before prompt preparation or image generation.
-      // This means failed attempts still advance the alternation.
+      // Failed provider attempts still leave the user's command in history.
       const savedUserMessage = await addUserMessage(
         user.id,
         conversation.id,
@@ -417,31 +376,36 @@ export async function POST(request: Request) {
         userInstruction,
       });
 
+      // Cloudflare is always the primary provider.
+      // AI Horde is attempted only when Cloudflare fails.
       let generatedImage;
+      let successfulProvider: ChatImageProvider = "cloudflare";
 
       try {
         generatedImage = await generateChatImageWithProvider(
           visualPrompt,
-          providerSelection.preferred,
+          "cloudflare",
         );
-      } catch (preferredError) {
+      } catch (cloudflareError) {
         console.error(
-          `Chat image provider ${providerSelection.preferred} failed. Trying ${providerSelection.fallback}.`,
-          preferredError,
+          "Cloudflare chat image generation failed. Trying AI Horde fallback.",
+          cloudflareError,
         );
+
+        successfulProvider = "ai-horde";
 
         try {
           generatedImage = await generateChatImageWithProvider(
             visualPrompt,
-            providerSelection.fallback,
+            "ai-horde",
           );
-        } catch (fallbackError) {
+        } catch (hordeError) {
           console.error(
-            `Chat image fallback provider ${providerSelection.fallback} also failed.`,
-            fallbackError,
+            "AI Horde chat image fallback also failed.",
+            hordeError,
           );
 
-          throw fallbackError;
+          throw hordeError;
         }
       }
 
@@ -489,8 +453,7 @@ export async function POST(request: Request) {
         message: savedMessage,
         imageUrl: galleryUrl,
         imagePath,
-        provider: providerSelection.preferred,
-        requestNumber: providerSelection.requestNumber,
+        provider: successfulProvider,
       });
     }
 
@@ -551,7 +514,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ imageUrl });
     }
 
-    // Character creation image generation remains unchanged.
+    // Character creation image generation remains Cloudflare-only.
     if (payload.action !== "generate") {
       return NextResponse.json(
         { error: "Unsupported image action." },
