@@ -28,11 +28,6 @@ export interface GeneratedImage {
 
 export type GalleryImageOrientation = "portrait" | "landscape";
 
-interface ImageDimensions {
-  width: number;
-  height: number;
-}
-
 interface CloudflareImageResponse {
   result?: {
     image?: string;
@@ -60,7 +55,6 @@ function buildPrompt(description: string): string {
 
 /**
  * Builds a general-purpose prompt for images requested in chat.
- * Unlike character images, these prompts are not restricted to portraits.
  */
 function buildChatImagePrompt(description: string): string {
   return description.trim().slice(0, MAX_CHAT_PROMPT_LENGTH);
@@ -85,7 +79,9 @@ function buildGalleryImagePrompt(
   ].join(" ");
 }
 
-function getCloudflareErrorMessage(payload: CloudflareImageResponse): string {
+function getCloudflareErrorMessage(
+  payload: CloudflareImageResponse,
+): string {
   return (
     payload.errors
       ?.map((error) => {
@@ -99,7 +95,6 @@ function getCloudflareErrorMessage(payload: CloudflareImageResponse): string {
 async function generateOne(
   prompt: string,
   config: NonNullable<ReturnType<typeof getCloudflareImageConfig>>,
-  dimensions?: ImageDimensions,
 ): Promise<GeneratedImage> {
   const endpoint =
     `${CLOUDFLARE_AI_ENDPOINT}/` +
@@ -117,7 +112,6 @@ async function generateOne(
       body: JSON.stringify({
         prompt,
         steps: 4,
-        ...(dimensions ?? {}),
       }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
@@ -244,11 +238,6 @@ export async function generateGalleryImages(
     orientation,
   );
 
-  const dimensions: ImageDimensions =
-    orientation === "portrait"
-      ? { width: 768, height: 1024 }
-      : { width: 1024, height: 768 };
-
   const requestedCount = orientation === "portrait" ? 4 : 2;
 
   const images: GeneratedImage[] = [];
@@ -257,12 +246,7 @@ export async function generateGalleryImages(
   // Generate sequentially to reduce Cloudflare rate-limit failures.
   for (let index = 0; index < requestedCount; index += 1) {
     try {
-      const image = await generateOne(
-        prompt,
-        config,
-        dimensions,
-      );
-
+      const image = await generateOne(prompt, config);
       images.push(image);
     } catch (error) {
       errors.push(error);
