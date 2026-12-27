@@ -528,47 +528,62 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
         })}
       </ul>
 
-      {selectedItem && (
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-2 backdrop-blur-sm sm:p-4"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              setSelectedItem(null);
-            }
-          }}
-          role="presentation"
-        >
-          <button
-            type="button"
-            onClick={() => setSelectedItem(null)}
-            aria-label="Close image preview"
-            className="absolute right-3 top-3 z-[102] flex size-10 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white shadow-lg backdrop-blur-md transition hover:bg-black/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:right-5 sm:top-5"
-          >
-            <CloseIcon />
-          </button>
+     
+{selectedItem && (
+  <div
+    className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-2 backdrop-blur-sm sm:p-4"
+    onMouseDown={(event) => {
+      if (event.target === event.currentTarget) {
+        setSelectedItem(null);
+      }
+    }}
+    role="presentation"
+  >
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Image preview"
+      className="relative shrink-0 overflow-hidden rounded-md shadow-[0_12px_60px_rgba(0,0,0,0.35)]"
+      style={{
+        width: `min(94vw, calc(90dvh * ${selectedAspectRatio}))`,
+        aspectRatio: `${selectedDimensions.width} / ${selectedDimensions.height}`,
+        maxHeight: "90dvh",
+      }}
+    >
+      <GalleryImage
+        src={selectedItem.imageUrl}
+        alt="Full-size saved generated image"
+        onDimensions={(dimensions) =>
+          handleImageDimensions(selectedItem.id, dimensions)
+        }
+        className="object-contain"
+      />
 
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Image preview"
-            className="relative shrink-0 overflow-hidden rounded-md shadow-[0_12px_60px_rgba(0,0,0,0.35)]"
-            style={{
-              width: `min(94vw, calc(90dvh * ${selectedAspectRatio}))`,
-              aspectRatio: `${selectedDimensions.width} / ${selectedDimensions.height}`,
-              maxHeight: "90dvh",
-            }}
-          >
-            <GalleryImage
-              src={selectedItem.imageUrl}
-              alt="Full-size saved generated image"
-              onDimensions={(dimensions) =>
-                handleImageDimensions(selectedItem.id, dimensions)
-              }
-              className="object-contain"
-            />
-          </div>
-        </div>
-      )}
+      <div className="absolute right-3 top-3 z-10 flex items-center gap-2">
+        <button
+          type="button"
+          disabled={downloadingId === selectedItem.id}
+          onClick={() => handleDownload(selectedItem)}
+          aria-label="Download image"
+          title="Download image"
+          className="flex size-10 items-center justify-center rounded-xl border border-white/20 bg-black/50 text-white shadow-lg backdrop-blur-xl transition hover:border-white/40 hover:bg-black/75 hover:scale-105 disabled:cursor-wait disabled:opacity-50"
+        >
+          <DownloadIcon />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSelectedItem(null)}
+          aria-label="Close image preview"
+          title="Close preview"
+          className="flex size-10 items-center justify-center rounded-xl border border-white/20 bg-black/50 text-white shadow-lg backdrop-blur-xl transition hover:border-white/40 hover:bg-black/75 hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
+          <CloseIcon />
+        </button>
+      </div>
+    </div>
+  </div>
+)}
 
       {pendingDelete && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-background/65 p-4 backdrop-blur-md">
