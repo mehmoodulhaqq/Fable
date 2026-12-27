@@ -9,6 +9,12 @@ const CLOUDFLARE_AI_ENDPOINT =
 
 const MAX_PROMPT_LENGTH = 800;
 const MAX_CHAT_PROMPT_LENGTH = 1800;
+
+// Cloudflare FLUX accepts a maximum of 2,048 prompt characters.
+// Keep chat prompts below that limit to leave a safety margin.
+const MAX_PROVIDER_PROMPT_LENGTH = 2048;
+const MAX_CHAT_FINAL_PROMPT_LENGTH = 2000;
+
 const REQUEST_TIMEOUT_MS = 60_000;
 
 export class ImageGenerationError extends Error {
@@ -41,6 +47,16 @@ interface CloudflareImageResponse {
 
 export function isImageGenerationConfigured(): boolean {
   return isCloudflareImageConfigured();
+}
+
+function limitPromptLength(
+  prompt: string,
+  maximumLength: number,
+): string {
+  return Array.from(prompt.trim())
+    .slice(0, maximumLength)
+    .join("")
+    .trim();
 }
 
 function buildPrompt(description: string): string {
@@ -80,7 +96,7 @@ function buildChatImagePrompt(description: string): string {
     "landscape",
   );
 
-  return [
+  const completePrompt = [
     galleryPrompt,
     "Create a beautiful, polished, professional visual with a cinematic atmosphere.",
     "Use rich, vivid but tasteful colors, deep atmospheric shadows, elegant contrast, and refined lighting.",
@@ -89,6 +105,12 @@ function buildChatImagePrompt(description: string): string {
     "Avoid dull, washed-out, muddy, flat, oversaturated, or generic stock-image aesthetics.",
     "Keep the scene coherent and visually balanced. No captions, lettering, logos, or watermarks.",
   ].join(" ");
+
+  // Apply the limit after adding every styling instruction.
+  return limitPromptLength(
+    completePrompt,
+    MAX_CHAT_FINAL_PROMPT_LENGTH,
+  );
 }
 
 function getCloudflareErrorMessage(
@@ -108,6 +130,21 @@ async function generateOne(
   prompt: string,
   config: NonNullable<ReturnType<typeof getCloudflareImageConfig>>,
 ): Promise<GeneratedImage> {
+  const cleanPrompt = prompt.trim();
+
+  if (!cleanPrompt) {
+    throw new ImageGenerationError(
+      "Please provide a description for the image.",
+    );
+  }
+
+  // Final safety check: never send an oversized prompt to Cloudflare,
+  // even if another prompt builder is changed in the future.
+  const safePrompt = limitPromptLength(
+    cleanPrompt,
+    MAX_PROVIDER_PROMPT_LENGTH,
+  );
+
   const endpoint =
     `${CLOUDFLARE_AI_ENDPOINT}/` +
     `${encodeURIComponent(config.accountId)}/ai/run/${config.model}`;
@@ -119,10 +156,12 @@ async function generateOne(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        // The API token stays on the server and is never returned
+        // to the browser or included in application logs.
         Authorization: `Bearer ${config.apiToken}`,
       },
       body: JSON.stringify({
-        prompt,
+        prompt: safePrompt,
         steps: 4,
       }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

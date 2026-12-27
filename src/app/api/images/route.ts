@@ -29,6 +29,14 @@ import {
   getConversation,
 } from "@/server/services/conversation-service";
 import {
+  getCharacterForChat,
+  getCharacterPromptDetails,
+} from "@/server/services/character-service";
+import {
+  generateConversationVisualPrompt,
+} from "@/server/services/image-context-service";
+import { GeminiError } from "@/server/services/gemini-service";
+import {
   MediaError,
   getGalleryObjectPath,
   generateSignedUrl,
@@ -38,7 +46,6 @@ import {
 } from "@/server/services/media-service";
 
 const CHAT_IMAGE_PREFIX = "fable-image:";
-const CHAT_IMAGE_PROMPT_MAX_LENGTH = 1800;
 const CHAT_USER_MESSAGE_MAX_LENGTH = 4000;
 const GALLERY_IMAGE_PROMPT_MAX_LENGTH = 1800;
 
@@ -281,11 +288,6 @@ export async function POST(request: Request) {
 
     // Generate one landscape image inside the current conversation.
     if (payload.action === "generate-chat") {
-      const prompt =
-        typeof payload.prompt === "string"
-          ? payload.prompt.trim()
-          : "";
-
       const userRequest =
         typeof payload.userMessage === "string"
           ? payload.userMessage.trim()
@@ -295,22 +297,6 @@ export async function POST(request: Request) {
         typeof payload.conversationId === "string"
           ? payload.conversationId.trim()
           : "";
-
-      if (prompt.length < 10) {
-        return NextResponse.json(
-          { error: "Please provide a more detailed image prompt." },
-          { status: 400 },
-        );
-      }
-
-      if (prompt.length > CHAT_IMAGE_PROMPT_MAX_LENGTH) {
-        return NextResponse.json(
-          {
-            error: `Image prompts must be ${CHAT_IMAGE_PROMPT_MAX_LENGTH} characters or fewer.`,
-          },
-          { status: 400 },
-        );
-      }
 
       if (
         !userRequest ||
@@ -349,7 +335,39 @@ export async function POST(request: Request) {
         );
       }
 
-      const generatedImage = await generateChatImage(prompt);
+      const character = await getCharacterForChat(
+        conversation.characterId,
+      );
+
+      if (!character) {
+        return NextResponse.json(
+          { error: "The character for this conversation could not be found." },
+          { status: 404 },
+        );
+      }
+
+      const characterDetails = await getCharacterPromptDetails(
+        conversation.characterId,
+        user.id,
+        character,
+      );
+
+      // Remove the command itself. An empty result is valid:
+      // Gemini will choose a scene using the recent conversation.
+      const userInstruction = userRequest
+        .replace(/^\/imagine\b/i, "")
+        .trim();
+
+      // Gemini prepares the visual prompt using the character's
+      // established identity and the latest conversation context.
+      const visualPrompt = await generateConversationVisualPrompt({
+        character,
+        characterDetails,
+        conversationMessages: conversation.messages,
+        userInstruction,
+      });
+
+      const generatedImage = await generateChatImage(visualPrompt);
 
       const galleryUrl = await uploadGeneratedGalleryImage(
         user.id,
@@ -387,12 +405,11 @@ export async function POST(request: Request) {
         userRequest,
       );
 
-      // The assistant image marker is the durable record of the image
-      // generated and shared by the character.
+      // Store the final Gemini-generated visual prompt with the image.
       const savedMessage = await addAssistantMessage(
         conversation.id,
         createImageMessageContent(
-          prompt,
+          visualPrompt,
           imagePath,
           userRequest,
         ),
@@ -406,6 +423,7 @@ export async function POST(request: Request) {
       });
     }
 
+    // Resolve a saved conversation image to a temporary signed URL.
     if (payload.action === "resolve-chat") {
       const conversationId =
         typeof payload.conversationId === "string"
@@ -462,6 +480,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ imageUrl });
     }
 
+    // Character creation image generation remains unchanged.
     if (payload.action !== "generate") {
       return NextResponse.json(
         { error: "Unsupported image action." },
@@ -579,6 +598,13 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     if (error instanceof AuthorizationError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status },
+      );
+    }
+
+    if (error instanceof GeminiError) {
       return NextResponse.json(
         { error: error.message },
         { status: error.status },
