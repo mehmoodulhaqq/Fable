@@ -1,3 +1,4 @@
+
 "use client";
 
 import type { ReactNode } from "react";
@@ -25,9 +26,12 @@ export function CharacterRouteShell({
   const pathname = usePathname();
 
   const standaloneProfilePath = `/characters/${characterId}`;
-  const isStandaloneProfile = pathname === standaloneProfilePath;
+  const editCharacterPath = `/characters/${characterId}/edit`;
 
-  if (isStandaloneProfile) {
+  const isStandaloneProfile = pathname === standaloneProfilePath;
+  const isEditCharacterPage = pathname === editCharacterPath;
+
+  if (isStandaloneProfile || isEditCharacterPage) {
     return <>{children}</>;
   }
 
