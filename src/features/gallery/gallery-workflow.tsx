@@ -154,7 +154,6 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
   const [galleryItems, setGalleryItems] = useState(items);
   const [selectedItem, setSelectedItem] = useState<GalleryItem | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<GalleryItem | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -169,19 +168,14 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
   }, [items]);
 
   useEffect(() => {
-    if (!selectedItem && !pendingDelete) return;
+    if (!selectedItem) return;
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        if (pendingDelete && !deleting) {
-          setPendingDelete(null);
-          setError(null);
-        } else if (!pendingDelete) {
-          setSelectedItem(null);
-        }
+        setSelectedItem(null);
       }
     }
 
@@ -191,7 +185,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
       document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [selectedItem, pendingDelete, deleting]);
+  }, [selectedItem]);
 
   useEffect(() => {
     if (!openMenuId) return;
@@ -278,10 +272,9 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
     }
   }
 
-  async function handleDelete() {
-    if (!pendingDelete || deleting) return;
+  async function handleDelete(item: GalleryItem) {
+    if (deleting) return;
 
-    const itemToDelete = pendingDelete;
     const controller = new AbortController();
 
     setDeleting(true);
@@ -300,7 +293,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
         signal: controller.signal,
         body: JSON.stringify({
           action: "delete-gallery",
-          id: itemToDelete.id,
+          id: item.id,
         }),
       });
 
@@ -313,14 +306,13 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
       }
 
       setGalleryItems((current) =>
-        current.filter((item) => item.id !== itemToDelete.id),
+        current.filter((galleryItem) => galleryItem.id !== item.id),
       );
 
-      if (selectedItem?.id === itemToDelete.id) {
+      if (selectedItem?.id === item.id) {
         setSelectedItem(null);
       }
 
-      setPendingDelete(null);
       setOpenMenuId(null);
       setError(null);
 
@@ -330,7 +322,6 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
         setError(
           "The deletion request timed out. Please check your Gallery and try again.",
         );
-        setPendingDelete(null);
       } else {
         setError(
           deleteError instanceof Error
@@ -460,15 +451,15 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                       <button
                         type="button"
                         role="menuitem"
+                        disabled={deleting}
                         onClick={() => {
                           setOpenMenuId(null);
-                          setError(null);
-                          setPendingDelete(item);
+                          handleDelete(item);
                         }}
-                        className="flex min-h-7 w-full items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-left text-[11px] font-medium text-red-500 transition hover:bg-red-500/10 dark:text-red-400 sm:min-h-8 sm:gap-2 sm:text-xs"
+                        className="flex min-h-7 w-full items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-left text-[11px] font-medium text-red-500 transition hover:bg-red-500/10 disabled:cursor-wait disabled:opacity-60 dark:text-red-400 sm:min-h-8 sm:gap-2 sm:text-xs"
                       >
                         <TrashIcon />
-                        Delete
+                        {deleting ? "Deleting..." : "Delete"}
                       </button>
                     </div>
                   )}
@@ -560,66 +551,6 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
           </div>,
           document.body,
         )}
-
-      {pendingDelete && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-background/65 p-4 backdrop-blur-md">
-          <div
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="delete-image-title"
-            aria-describedby="delete-image-description"
-            className="w-full max-w-sm rounded-xl border border-border bg-surface p-5 shadow-2xl shadow-black/20 sm:rounded-2xl sm:p-6"
-          >
-            <div className="mb-4 flex size-10 items-center justify-center rounded-lg bg-red-500/10 text-red-600 dark:text-red-400">
-              <TrashIcon />
-            </div>
-
-            <h2
-              id="delete-image-title"
-              className="text-base font-semibold text-foreground"
-            >
-              Delete this image?
-            </h2>
-
-            <p
-              id="delete-image-description"
-              className="mt-2 text-sm leading-relaxed text-muted"
-            >
-              This image will be permanently removed from your Gallery. This
-              action cannot be undone.
-            </p>
-
-            {error && (
-              <p className="mt-3 text-sm text-red-600 dark:text-red-400">
-                {error}
-              </p>
-            )}
-
-            <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => {
-                  setPendingDelete(null);
-                  setError(null);
-                }}
-                className="inline-flex min-h-10 items-center justify-center rounded-lg border border-border px-4 text-sm font-medium text-foreground transition hover:bg-surface-raised disabled:opacity-50"
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={handleDelete}
-                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-wait disabled:opacity-60"
-              >
-                {deleting ? "Deleting..." : "Delete image"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 }
