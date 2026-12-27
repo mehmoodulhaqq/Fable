@@ -5,6 +5,10 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { Avatar } from "@/components/avatar";
+import {
+  listHiddenCharacterIds,
+  saveHiddenCharacterIds,
+} from "@/lib/guest-chat";
 
 interface ChatItem {
   characterId: string;
@@ -19,9 +23,11 @@ interface ChatsListClientProps {
 }
 
 const LONG_PRESS_DURATION = 550;
+const HIDDEN_CHARACTERS_SCOPE = "authenticated";
 
 export function ChatsListClient({ chats }: ChatsListClientProps) {
-  const [visibleChats, setVisibleChats] = useState(chats);
+  const [hiddenCharacterIds, setHiddenCharacterIds] =
+    useState<string[] | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -49,16 +55,45 @@ export function ChatsListClient({ chats }: ChatsListClientProps) {
   }
 
   function removeFromChats(characterId: string) {
-    setVisibleChats((current) =>
-      current.filter((chat) => chat.characterId !== characterId),
-    );
+    if (hiddenCharacterIds === null) {
+      return;
+    }
+
+    const next = hiddenCharacterIds.includes(characterId)
+      ? hiddenCharacterIds
+      : [...hiddenCharacterIds, characterId];
+
+    setHiddenCharacterIds(next);
+    saveHiddenCharacterIds(HIDDEN_CHARACTERS_SCOPE, next);
 
     setOpenMenuId(null);
+    suppressNextClick.current = false;
   }
+
+  useEffect(() => {
+    setHiddenCharacterIds(
+      listHiddenCharacterIds(HIDDEN_CHARACTERS_SCOPE),
+    );
+  }, []);
 
   useEffect(() => {
     return () => clearPressTimer();
   }, []);
+
+  if (hiddenCharacterIds === null) {
+    return (
+      <section
+        role="status"
+        className="flex justify-center p-8 text-sm text-muted"
+      >
+        Loading chats…
+      </section>
+    );
+  }
+
+  const visibleChats = chats.filter(
+    (chat) => !hiddenCharacterIds.includes(chat.characterId),
+  );
 
   return (
     <ul className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border bg-surface">
@@ -137,11 +172,13 @@ export function ChatsListClient({ chats }: ChatsListClientProps) {
           <button
             type="button"
             aria-label={`Options for ${chat.characterName}`}
-            onClick={() =>
+            aria-expanded={openMenuId === chat.characterId}
+            onClick={() => {
+              suppressNextClick.current = false;
               setOpenMenuId((current) =>
                 current === chat.characterId ? null : chat.characterId,
-              )
-            }
+              );
+            }}
             className="absolute right-3 top-3 z-10 flex size-8 items-center justify-center rounded-full bg-surface text-muted shadow-sm transition-colors hover:bg-surface-raised hover:text-foreground"
           >
             <svg

@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useRouter } from "next/navigation";
@@ -705,7 +706,19 @@ export function CreateCharacterWizard({
 
     setFormError(null);
     setErrors({});
-    setStep((current) => Math.max(1, current - 1));
+
+    if (step > 1) {
+      setStep((current) => current - 1);
+      return;
+    }
+
+    if (hasUnsavedChanges) {
+      setPendingDestination(null);
+      setConfirmOpen(true);
+      return;
+    }
+
+    router.back();
   }
 
   function goNext() {
@@ -1066,7 +1079,7 @@ export function CreateCharacterWizard({
               type="button"
               variant="secondary"
               onClick={goBack}
-              disabled={step === 1 || submitting || imageBusy}
+              disabled={submitting || imageBusy}
               className="rounded-xl border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08]"
             >
               ← Back
@@ -1112,6 +1125,8 @@ export function CreateCharacterWizard({
         onConfirm={() => {
           if (pendingDestination) {
             router.push(pendingDestination);
+          } else {
+            router.back();
           }
         }}
       />

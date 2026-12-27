@@ -1,18 +1,24 @@
+
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
+
+import { getPreviousAppPath } from "@/components/route-history-tracker";
 
 export function StandaloneCharacterBackButton() {
   const router = useRouter();
+  const pathname = usePathname();
 
   const handleBack = () => {
-    const referrer = document.referrer;
+    const previousPath = getPreviousAppPath();
 
     if (
-      referrer &&
-      referrer.startsWith(window.location.origin)
+      previousPath &&
+      previousPath.startsWith("/") &&
+      !previousPath.startsWith("//") &&
+      previousPath !== pathname
     ) {
-      router.back();
+      router.push(previousPath);
       return;
     }
 

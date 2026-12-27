@@ -2,6 +2,8 @@
 import type { Metadata, Viewport } from "next";
 import { Geist } from "next/font/google";
 
+
+
 import {
   DEFAULT_THEME,
   THEME_BACKGROUNDS,
@@ -51,9 +53,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
 
       <body className="min-h-dvh bg-background font-sans text-foreground antialiased">
+    
+
         <a href="#main-content" className="skip-link">
           Skip to main content
         </a>
+
         {children}
       </body>
     </html>

@@ -28,6 +28,58 @@ export interface GuestConversation {
 const SESSION_KEY = "fable.guest.session";
 const CHATS_PREFIX = "fable.guest.chats.";
 
+const HIDDEN_CHARACTERS_PREFIX = "fable.hidden.characters.";
+
+function hiddenCharactersKey(scope: string): string {
+  return `${HIDDEN_CHARACTERS_PREFIX}${scope}`;
+}
+
+/** Load hidden character IDs for a guest session or authenticated browser. */
+export function listHiddenCharacterIds(scope: string): string[] {
+  if (typeof window === "undefined" || !scope) {
+    return [];
+  }
+
+  try {
+    const raw = window.localStorage.getItem(hiddenCharactersKey(scope));
+
+    if (!raw) {
+      return [];
+    }
+
+    const parsed: unknown = JSON.parse(raw);
+
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+
+    return Array.from(
+      new Set(parsed.filter((id): id is string => typeof id === "string")),
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** Persist hidden character IDs without modifying any conversations. */
+export function saveHiddenCharacterIds(
+  scope: string,
+  characterIds: string[],
+): void {
+  if (typeof window === "undefined" || !scope) {
+    return;
+  }
+
+  try {
+    window.localStorage.setItem(
+      hiddenCharactersKey(scope),
+      JSON.stringify(Array.from(new Set(characterIds))),
+    );
+  } catch {
+    // Storage may be unavailable (private mode / quota).
+  }
+}
+
 const cookiePromises = new Map<string, Promise<boolean>>();
 
 function createId(prefix: string): string {

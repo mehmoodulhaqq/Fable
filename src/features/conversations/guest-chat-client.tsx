@@ -2,7 +2,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { Avatar } from "@/components/avatar";
@@ -14,6 +13,8 @@ import {
   getGuestConversation,
   getOrCreateSessionId,
   listGuestConversations,
+  listHiddenCharacterIds,
+  saveHiddenCharacterIds,
   type GuestConversation,
 } from "@/lib/guest-chat";
 
@@ -27,7 +28,6 @@ export function GuestChatStart({
   characterId: string;
   prompt?: string;
 }) {
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
 
@@ -53,8 +53,6 @@ export function GuestChatStart({
           throw new Error("Could not verify the guest session.");
         }
 
-        // No greeting is selected or inserted by the client.
-        // The chat workspace asks the AI to generate the opening message.
         const conversation = createGuestConversation(
           sessionId,
           characterId,
@@ -65,7 +63,7 @@ export function GuestChatStart({
             ? `?prompt=${encodeURIComponent(prompt.slice(0, 4000))}`
             : "";
 
-          router.replace(
+          window.location.replace(
             `/characters/${characterId}/chat/${conversation.id}${query}`,
           );
         }
@@ -81,7 +79,7 @@ export function GuestChatStart({
     return () => {
       cancelled = true;
     };
-  }, [characterId, prompt, router]);
+  }, [characterId, prompt]);
 
   if (error) {
     return (
@@ -210,7 +208,8 @@ export function GuestChatsList({
 }) {
   const [conversations, setConversations] =
     useState<GuestConversation[] | null>(null);
-  const [hiddenCharacterIds, setHiddenCharacterIds] = useState<string[]>([]);
+  const [hiddenCharacterIds, setHiddenCharacterIds] =
+    useState<string[] | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -238,11 +237,18 @@ export function GuestChatsList({
   }
 
   function removeFromChats(characterId: string) {
-    setHiddenCharacterIds((current) =>
-      current.includes(characterId)
-        ? current
-        : [...current, characterId],
-    );
+    if (hiddenCharacterIds === null) {
+      return;
+    }
+
+    const next = hiddenCharacterIds.includes(characterId)
+      ? hiddenCharacterIds
+      : [...hiddenCharacterIds, characterId];
+
+    setHiddenCharacterIds(next);
+
+    const sessionId = getOrCreateSessionId();
+    saveHiddenCharacterIds(`guest.${sessionId}`, next);
 
     setOpenMenuId(null);
     suppressNextClick.current = false;
@@ -255,6 +261,9 @@ export function GuestChatsList({
     void ensureGuestCookie(sessionId).then(() => {
       if (!cancelled) {
         setConversations(listGuestConversations(sessionId));
+        setHiddenCharacterIds(
+          listHiddenCharacterIds(`guest.${sessionId}`),
+        );
       }
     });
 
@@ -267,7 +276,7 @@ export function GuestChatsList({
     return () => clearPressTimer();
   }, []);
 
-  if (conversations === null) {
+  if (conversations === null || hiddenCharacterIds === null) {
     return (
       <section className="mx-auto flex max-w-md flex-col items-center gap-3 p-10 text-center">
         <span
@@ -289,8 +298,6 @@ export function GuestChatsList({
     );
   }
 
-  // Group all guest conversations by character.
-  // The first conversation encountered is used as the latest one.
   const conversationsByCharacter = new Map<
     string,
     GuestConversation[]
@@ -323,7 +330,7 @@ export function GuestChatsList({
     return (
       <EmptyState
         title="No chats to show"
-        description="Your conversations are still saved. Start a new chat from Explore or refresh this page to show your characters again."
+        description="Your conversations are still saved. Characters you've removed will remain hidden from this list."
       />
     );
   }

@@ -1,13 +1,5 @@
 
-import {
-  CHARACTER_DEFINITION_MAX_LENGTH,
-  CHARACTER_DESCRIPTION_MAX_LENGTH,
-  CHARACTER_GREETING_MAX_LENGTH,
-  CHARACTER_NAME_MAX_LENGTH,
-  CHARACTER_SPEAKING_STYLE_MAX_LENGTH,
-  CHARACTER_TAGLINE_MAX_LENGTH,
-  INTEREST_IDS,
-} from "@/lib/constants";
+import { INTEREST_IDS } from "@/lib/constants";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import { normalizeText } from "@/lib/validation";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -125,32 +117,22 @@ export function parseCharacterInput(raw: unknown): CharacterValidation {
 
   if (!name) {
     errors.name = "Character name is required.";
-  } else if (name.length > CHARACTER_NAME_MAX_LENGTH) {
-    errors.name = `Character name must be ${CHARACTER_NAME_MAX_LENGTH} characters or fewer.`;
   }
 
   if (!tagline) {
     errors.tagline = "Tagline is required.";
-  } else if (tagline.length > CHARACTER_TAGLINE_MAX_LENGTH) {
-    errors.tagline = `Tagline must be ${CHARACTER_TAGLINE_MAX_LENGTH} characters or fewer.`;
   }
 
   if (!description) {
     errors.description = "Description is required.";
-  } else if (description.length > CHARACTER_DESCRIPTION_MAX_LENGTH) {
-    errors.description = `Description must be ${CHARACTER_DESCRIPTION_MAX_LENGTH} characters or fewer.`;
   }
 
   if (!definition) {
     errors.definition = "Character definition is required.";
-  } else if (definition.length > CHARACTER_DEFINITION_MAX_LENGTH) {
-    errors.definition = `Character definition must be ${CHARACTER_DEFINITION_MAX_LENGTH} characters or fewer.`;
   }
 
   if (!speakingStyle) {
     errors.speakingStyle = "Speaking style is required.";
-  } else if (speakingStyle.length > CHARACTER_SPEAKING_STYLE_MAX_LENGTH) {
-    errors.speakingStyle = `Speaking style must be ${CHARACTER_SPEAKING_STYLE_MAX_LENGTH} characters or fewer.`;
   }
 
   const rawGreetings = Array.isArray(body.greetings) ? body.greetings : [];
@@ -165,10 +147,6 @@ export function parseCharacterInput(raw: unknown): CharacterValidation {
 
   if (greetings.length === 0) {
     errors.greetings = "Add at least one greeting.";
-  } else if (
-    greetings.some((greeting) => greeting.length > CHARACTER_GREETING_MAX_LENGTH)
-  ) {
-    errors.greetings = `Greetings must be ${CHARACTER_GREETING_MAX_LENGTH} characters or fewer.`;
   }
 
   const rawCategoryIds = Array.isArray(body.categoryIds)
