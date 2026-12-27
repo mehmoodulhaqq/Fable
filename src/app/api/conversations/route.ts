@@ -15,7 +15,6 @@ import {
 } from "@/server/services/character-service";
 
 export async function POST(request: Request) {
-  // Validate request body.
   let body: unknown;
 
   try {
@@ -48,10 +47,8 @@ export async function POST(request: Request) {
   }
 
   try {
-    // Authenticate using the server-side Supabase session.
     const user = await requireUser();
 
-    // Verify that the character exists.
     const character = await getCharacterProfile(characterId);
 
     if (!character) {
@@ -61,7 +58,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // Private characters are accessible only to their creators.
     if (
       character.visibility === "private" &&
       character.creatorId !== user.id
@@ -72,24 +68,13 @@ export async function POST(request: Request) {
       );
     }
 
-    // Select one configured opening greeting at random.
-    const greetings = Array.isArray(character.greetings)
-      ? character.greetings.filter(
-          (item): item is string =>
-            typeof item === "string" && item.trim().length > 0,
-        )
-      : [];
-
-    const openingGreeting =
-      greetings.length > 0
-        ? greetings[Math.floor(Math.random() * greetings.length)]
-        : "";
-
-    // Always create a fresh conversation and persist its greeting.
+    // Create an empty conversation.
+    // The chat workflow will request an AI-generated opening
+    // greeting separately, which will be saved as an assistant message.
     const conversation = await createConversationForCharacter(
       user.id,
       characterId,
-      openingGreeting,
+      "",
     );
 
     return NextResponse.json(

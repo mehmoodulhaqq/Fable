@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useRouter } from "next/navigation";
@@ -32,6 +31,7 @@ interface DisplayMessage {
 }
 
 type Rating = "like" | "dislike";
+type ChatStyle = "warm" | "concise" | "playful" | "formal";
 
 type IconName =
   | "send"
@@ -40,6 +40,35 @@ type IconName =
   | "like"
   | "dislike"
   | "sparkle";
+
+const CHAT_STYLE_KEY = "fable.chat.style";
+
+function getSelectedChatStyle(): ChatStyle | undefined {
+  if (typeof window === "undefined") {
+    return undefined;
+  }
+
+  try {
+    const value = window.localStorage.getItem(CHAT_STYLE_KEY);
+
+    if (
+      value === "warm" ||
+      value === "concise" ||
+      value === "playful" ||
+      value === "formal"
+    ) {
+      return value;
+    }
+  } catch {
+    // Continue with the character's default speaking style.
+  }
+
+  return undefined;
+}
+
+function createId(prefix: string): string {
+  return `${prefix}-${crypto.randomUUID()}`;
+}
 
 function Icon({
   name,
@@ -136,7 +165,11 @@ export function ChatWorkspace({
   const router = useRouter();
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
   const activeConversationIdRef = useRef(conversation.id);
+  const sendingRef = useRef(false);
+  const creatingConversationRef = useRef(false);
+  const greetingStartedRef = useRef(false);
 
   const [messages, setMessages] = useState<DisplayMessage[]>(
     conversation.messages,
@@ -152,6 +185,16 @@ export function ChatWorkspace({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  function setSendingState(value: boolean) {
+    sendingRef.current = value;
+    setSending(value);
+  }
+
+  function setCreatingConversationState(value: boolean) {
+    creatingConversationRef.current = value;
+    setCreatingConversation(value);
+  }
+
   // Reset the workspace when navigating to another conversation.
   useEffect(() => {
     if (activeConversationIdRef.current === conversation.id) {
@@ -159,6 +202,7 @@ export function ChatWorkspace({
     }
 
     activeConversationIdRef.current = conversation.id;
+    greetingStartedRef.current = false;
 
     setMessages(conversation.messages);
     setDraft(initialDraft.slice(0, 4000));
@@ -181,16 +225,470 @@ export function ChatWorkspace({
   // Automatically resize the message composer.
   useEffect(() => {
     const textarea = textareaRef.current;
-    if (!textarea) return;
+
+    if (!textarea) {
+      return;
+    }
 
     textarea.style.height = "auto";
     textarea.style.height = `${Math.min(textarea.scrollHeight, 144)}px`;
   }, [draft]);
 
-  const handleNewChatAction = useCallback(async () => {
-    if (creatingConversation || sending || deleting) return;
+  function persistGuestConversation(
+    next: Conversation | GuestConversation,
+  ) {
+    if (mode !== "guest" || !sessionId) {
+      return;
+    }
 
-    setCreatingConversation(true);
+    const guestConversation: GuestConversation = {
+      id: next.id,
+      characterId,
+      guestSessionId: sessionId,
+      messages: next.messages,
+      startedAt:
+        (next as GuestConversation).startedAt ??
+        new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    saveGuestConversation(sessionId, guestConversation);
+  }
+
+  async function readStream(
+    response: Response,
+    streamingMessageId: string,
+  ): Promise<Conversation | GuestConversation> {
+    if (!response.body) {
+      throw new Error("Your browser could not read the response stream.");
+    }
+
+    setMessages((current) => [
+      ...current,
+      {
+        id: streamingMessageId,
+        role: "assistant",
+        content: "",
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+
+    let buffer = "";
+    let completedConversation: Conversation | GuestConversation | null =
+      null;
+    let streamError: string | null = null;
+
+    function processEvent(line: string) {
+      const trimmedLine = line.trim();
+
+      if (!trimmedLine) {
+        return;
+      }
+
+      let event: unknown;
+
+      try {
+        event = JSON.parse(trimmedLine);
+      } catch {
+        throw new Error("The server sent an invalid streaming response.");
+      }
+
+      if (!event || typeof event !== "object") {
+        return;
+      }
+
+      const typedEvent = event as {
+        type?: unknown;
+        text?: unknown;
+        error?: unknown;
+        conversation?: Conversation | GuestConversation;
+      };
+
+      if (typedEvent.type === "chunk") {
+        if (typeof typedEvent.text !== "string") {
+          return;
+        }
+
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === streamingMessageId
+              ? {
+                  ...message,
+                  content: message.content + typedEvent.text,
+                }
+              : message,
+          ),
+        );
+      } else if (typedEvent.type === "done") {
+        if (typedEvent.conversation) {
+          completedConversation = typedEvent.conversation;
+        }
+      } else if (typedEvent.type === "error") {
+        streamError =
+          typeof typedEvent.error === "string"
+            ? typedEvent.error
+            : "The character could not generate a reply.";
+      }
+    }
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+
+        if (done) {
+          break;
+        }
+
+        buffer += decoder.decode(value, { stream: true });
+
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+
+        for (const line of lines) {
+          processEvent(line);
+
+          if (streamError) {
+            break;
+          }
+        }
+
+        if (streamError) {
+          break;
+        }
+      }
+
+      buffer += decoder.decode();
+
+      if (!streamError && buffer.trim()) {
+        processEvent(buffer);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+
+    if (streamError) {
+      throw new Error(streamError);
+    }
+
+    if (!completedConversation) {
+      throw new Error("The character's reply could not be completed.");
+    }
+
+    return completedConversation;
+  }
+
+  function updateFromCompletedConversation(
+    next: Conversation | GuestConversation,
+  ) {
+    setMessages(next.messages);
+
+    setRatings((current) =>
+      Object.fromEntries(
+        Object.entries(current).filter(([messageId]) =>
+          next.messages.some((message) => message.id === messageId),
+        ),
+      ),
+    );
+
+    persistGuestConversation(next);
+  }
+
+  /**
+   * Generate the character's opening greeting.
+   *
+   * No user message is created or submitted. The API must recognize
+   * greeting=true and generate an assistant message from the configured
+   * greeting options.
+   */
+  async function sendGreeting(retryMessageId?: string) {
+    if (
+      sendingRef.current ||
+      creatingConversationRef.current
+    ) {
+      return;
+    }
+
+    sendingRef.current = true;
+    setSending(true);
+    setError(null);
+    setCopyError(null);
+
+    const previousMessages = messages;
+
+    let baseMessages = messages;
+
+    if (retryMessageId) {
+      const retryIndex = messages.findIndex(
+        (message) =>
+          message.id === retryMessageId &&
+          message.role === "assistant",
+      );
+
+      if (retryIndex < 0) {
+        setSendingState(false);
+        return;
+      }
+
+      // Keep only messages before the greeting being retried.
+      baseMessages = messages.slice(0, retryIndex);
+    }
+
+    const streamingMessageId = createId("greeting");
+
+    setMessages(baseMessages);
+
+    try {
+      const body: Record<string, unknown> = {
+        characterId,
+        conversationId: conversation.id,
+        greeting: true,
+        greetings: starters.filter(
+          (greeting) =>
+            typeof greeting === "string" && greeting.trim().length > 0,
+        ),
+        chatStyle: getSelectedChatStyle(),
+      };
+
+      if (retryMessageId) {
+        body.retryMessageId = retryMessageId;
+        body.retry = true;
+      }
+
+      if (mode === "guest") {
+        body.sessionId = sessionId;
+        body.history = baseMessages.map((message) => ({
+          id: message.id,
+          role: message.role,
+          content: message.content,
+          createdAt: message.createdAt,
+        }));
+      }
+
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+      if (!response.ok) {
+        const payload: unknown = await response.json().catch(() => null);
+
+        const serverError =
+          payload && typeof payload === "object"
+            ? (payload as { error?: unknown }).error
+            : undefined;
+
+        throw new Error(
+          typeof serverError === "string"
+            ? serverError
+            : "Could not generate the opening greeting. Try again.",
+        );
+      }
+
+      const next = await readStream(response, streamingMessageId);
+      updateFromCompletedConversation(next);
+    } catch (failure) {
+      setMessages(previousMessages);
+
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Could not generate the opening greeting. Check your connection and try again.",
+      );
+    } finally {
+      setSendingState(false);
+    }
+  }
+
+  /**
+   * Generate a normal response to a user message.
+   * The request lock is synchronous, preventing duplicate submissions
+   * before React has time to render the sending state.
+   */
+  async function sendMessage(
+    text: string,
+    uptoIndex?: number,
+    retryMessageId?: string,
+  ) {
+    const trimmedText = text.trim();
+
+    if (
+      !trimmedText ||
+      sendingRef.current ||
+      creatingConversationRef.current
+    ) {
+      return;
+    }
+
+    setSendingState(true);
+    setError(null);
+    setCopyError(null);
+
+    const baseMessages =
+      typeof uptoIndex === "number"
+        ? messages.slice(0, uptoIndex)
+        : messages;
+
+    const optimisticMessage: DisplayMessage = {
+      id: createId("pending"),
+      role: "user",
+      content: trimmedText,
+      createdAt: new Date().toISOString(),
+    };
+
+    const streamingMessageId = createId("streaming");
+    const previousMessages = messages;
+
+    setMessages([...baseMessages, optimisticMessage]);
+
+    try {
+      const body: Record<string, unknown> = {
+        characterId,
+        message: trimmedText,
+        conversationId: conversation.id,
+        chatStyle: getSelectedChatStyle(),
+      };
+
+      if (retryMessageId) {
+        body.retryMessageId = retryMessageId;
+        body.retry = true;
+      }
+
+      if (mode === "guest") {
+        body.sessionId = sessionId;
+        body.history = baseMessages.map((message) => ({
+          id: message.id,
+          role: message.role,
+          content: message.content,
+          createdAt: message.createdAt,
+        }));
+      }
+
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+      if (!response.ok) {
+        const payload: unknown = await response.json().catch(() => null);
+
+        const serverError =
+          payload && typeof payload === "object"
+            ? (payload as { error?: unknown }).error
+            : undefined;
+
+        throw new Error(
+          typeof serverError === "string"
+            ? serverError
+            : "Could not send the message. Try again.",
+        );
+      }
+
+      const next = await readStream(response, streamingMessageId);
+
+      updateFromCompletedConversation(next);
+      setDraft("");
+    } catch (failure) {
+      setMessages(previousMessages);
+
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Could not send the message. Check your connection and try again.",
+      );
+    } finally {
+      setSendingState(false);
+    }
+  }
+
+  // A new empty conversation automatically receives its opening greeting.
+  // The server must make this operation safe against duplicate initialization.
+  useEffect(() => {
+    if (
+      messages.length !== 0 ||
+      greetingStartedRef.current ||
+      sendingRef.current
+    ) {
+      return;
+    }
+
+    greetingStartedRef.current = true;
+    void sendGreeting();
+    // Only the active conversation and its message count determine
+    // whether its opening greeting needs to be requested.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversation.id, messages.length]);
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void sendMessage(draft);
+  }
+
+  function handleRetry(message: DisplayMessage, index: number) {
+    if (message.role !== "assistant" || sendingRef.current) {
+      return;
+    }
+
+    let userIndex = index - 1;
+
+    while (
+      userIndex >= 0 &&
+      messages[userIndex].role !== "user"
+    ) {
+      userIndex--;
+    }
+
+    // An assistant message without a preceding user message is the
+    // opening greeting. Retry it as a greeting, not as a user request.
+    if (userIndex < 0) {
+      void sendGreeting(message.id);
+      return;
+    }
+
+    const userMessage = messages[userIndex];
+
+    void sendMessage(userMessage.content, userIndex, message.id);
+  }
+
+  function setRating(messageId: string, rating: Rating) {
+    setRatings((current) => {
+      const next = { ...current };
+
+      if (next[messageId] === rating) {
+        delete next[messageId];
+      } else {
+        next[messageId] = rating;
+      }
+
+      return next;
+    });
+  }
+
+  async function handleCopy(message: DisplayMessage) {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopied(message.id);
+      setCopyError(null);
+      window.setTimeout(() => setCopied(null), 1500);
+    } catch {
+      setCopyError("Could not copy this reply. Try again.");
+    }
+  }
+
+  const handleNewChatAction = useCallback(async () => {
+    if (
+      creatingConversationRef.current ||
+      sendingRef.current ||
+      deleting
+    ) {
+      return;
+    }
+
+    setCreatingConversationState(true);
     setError(null);
 
     try {
@@ -199,24 +697,19 @@ export function ChatWorkspace({
       if (mode === "guest") {
         const activeSessionId = sessionId || getOrCreateSessionId();
 
-        ensureGuestCookie(activeSessionId);
+        if (!activeSessionId) {
+          throw new Error("Guest session is unavailable.");
+        }
 
-        const availableGreetings = starters.filter(
-          (starter) =>
-            typeof starter === "string" && starter.trim().length > 0,
-        );
+        const cookieReady = await ensureGuestCookie(activeSessionId);
 
-        const openingGreeting =
-          availableGreetings.length > 0
-            ? availableGreetings[
-                Math.floor(Math.random() * availableGreetings.length)
-              ].trim()
-            : "";
+        if (!cookieReady) {
+          throw new Error("Could not verify the guest session.");
+        }
 
         const newConversation = createGuestConversation(
           activeSessionId,
           characterId,
-          openingGreeting,
         );
 
         newConversationId = newConversation.id;
@@ -270,17 +763,14 @@ export function ChatWorkspace({
           : "Could not create a new conversation. Try again.",
       );
     } finally {
-      setCreatingConversation(false);
+      setCreatingConversationState(false);
     }
   }, [
     characterId,
-    creatingConversation,
     deleting,
     mode,
     router,
-    sending,
     sessionId,
-    starters,
   ]);
 
   // Connect the shared header menu to the existing chat actions.
@@ -302,285 +792,20 @@ export function ChatWorkspace({
     };
   }, [handleNewChatAction]);
 
-  async function sendMessage(
-    text: string,
-    uptoIndex?: number,
-    retryMessageId?: string,
-  ) {
-    if (!text.trim() || sending || creatingConversation) return;
-
-    setSending(true);
-    setError(null);
-    setCopyError(null);
-
-    const baseMessages =
-      typeof uptoIndex === "number" ? messages.slice(0, uptoIndex) : messages;
-
-    const optimisticMessage: DisplayMessage = {
-      id: `pending-${Date.now()}`,
-      role: "user",
-      content: text.trim(),
-      createdAt: new Date().toISOString(),
-    };
-
-    const streamingMessageId = `streaming-${Date.now()}`;
-    const previousMessages = messages;
-
-    setMessages([...baseMessages, optimisticMessage]);
-
-    try {
-      const body: Record<string, unknown> = {
-        characterId,
-        message: text.trim(),
-        conversationId: conversation.id,
-      };
-
-      if (retryMessageId) {
-        body.retryMessageId = retryMessageId;
-        body.retry = true;
-      }
-
-      if (mode === "guest") {
-        body.sessionId = sessionId;
-        body.history = baseMessages.map((message) => ({
-          id: message.id,
-          role: message.role,
-          content: message.content,
-          createdAt: message.createdAt,
-        }));
-      }
-
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-
-      if (!response.ok) {
-        const responseText = await response.text();
-        let errorText = "Could not send the message. Try again.";
-
-        try {
-          const payload: unknown = JSON.parse(responseText);
-
-          if (payload && typeof payload === "object") {
-            const serverError = (payload as { error?: unknown }).error;
-
-            if (typeof serverError === "string") {
-              errorText = serverError;
-            }
-          }
-        } catch {
-          // Keep the fallback error message when the response is not JSON.
-        }
-
-        setMessages(previousMessages);
-        setError(errorText);
-        return;
-      }
-
-      if (!response.body) {
-        throw new Error("Your browser could not read the response stream.");
-      }
-
-      setMessages((current) => [
-        ...current,
-        {
-          id: streamingMessageId,
-          role: "assistant",
-          content: "",
-          createdAt: new Date().toISOString(),
-        },
-      ]);
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-
-      let buffer = "";
-      let completedConversation: Conversation | GuestConversation | null = null;
-      let streamError: string | null = null;
-
-      function processEvent(line: string) {
-        const trimmedLine = line.trim();
-
-        if (!trimmedLine) return;
-
-        let event: unknown;
-
-        try {
-          event = JSON.parse(trimmedLine);
-        } catch {
-          throw new Error("The server sent an invalid streaming response.");
-        }
-
-        if (!event || typeof event !== "object") return;
-
-        const typedEvent = event as {
-          type?: unknown;
-          text?: unknown;
-          error?: unknown;
-          conversation?: Conversation | GuestConversation;
-        };
-
-        if (typedEvent.type === "chunk") {
-          if (typeof typedEvent.text !== "string") return;
-
-          setMessages((current) =>
-            current.map((message) =>
-              message.id === streamingMessageId
-                ? {
-                    ...message,
-                    content: message.content + typedEvent.text,
-                  }
-                : message,
-            ),
-          );
-        } else if (typedEvent.type === "done") {
-          if (typedEvent.conversation) {
-            completedConversation = typedEvent.conversation;
-          }
-        } else if (typedEvent.type === "error") {
-          streamError =
-            typeof typedEvent.error === "string"
-              ? typedEvent.error
-              : "The character could not generate a reply.";
-        }
-      }
-
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-
-          for (const line of lines) {
-            processEvent(line);
-
-            if (streamError) break;
-          }
-
-          if (streamError) break;
-        }
-
-        buffer += decoder.decode();
-
-        if (!streamError && buffer.trim()) {
-          processEvent(buffer);
-        }
-      } finally {
-        reader.releaseLock();
-      }
-
-      if (streamError) {
-        throw new Error(streamError);
-      }
-
-      if (!completedConversation) {
-        throw new Error("The character's reply could not be completed.");
-      }
-
-      const next = completedConversation;
-
-      setMessages(next.messages);
-
-      setRatings((current) =>
-        Object.fromEntries(
-          Object.entries(current).filter(([messageId]) =>
-            next.messages.some((message) => message.id === messageId),
-          ),
-        ),
-      );
-
-      if (mode === "guest" && sessionId) {
-        const guestConversation: GuestConversation = {
-          id: next.id,
-          characterId,
-          guestSessionId: sessionId,
-          messages: next.messages,
-          startedAt:
-            (next as GuestConversation).startedAt ?? new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-
-        saveGuestConversation(sessionId, guestConversation);
-      }
-
-      setDraft("");
-    } catch (failure) {
-      setMessages(previousMessages);
-
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Could not send the message. Check your connection and try again.",
-      );
-    } finally {
-      setSending(false);
-    }
-  }
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void sendMessage(draft);
-  }
-
-  // Find the nearest preceding user message, rather than assuming
-  // it is immediately before the assistant response.
-  function handleRetry(message: DisplayMessage, index: number) {
-    if (message.role !== "assistant" || sending) return;
-
-    let userIndex = index - 1;
-
-    while (userIndex >= 0 && messages[userIndex].role !== "user") {
-      userIndex--;
-    }
-
-    if (userIndex < 0) return;
-
-    const userMessage = messages[userIndex];
-
-    void sendMessage(userMessage.content, userIndex, message.id);
-  }
-
-  function setRating(messageId: string, rating: Rating) {
-    setRatings((current) => {
-      const next = { ...current };
-
-      if (next[messageId] === rating) {
-        delete next[messageId];
-      } else {
-        next[messageId] = rating;
-      }
-
-      return next;
-    });
-  }
-
-  async function handleCopy(message: DisplayMessage) {
-    try {
-      await navigator.clipboard.writeText(message.content);
-      setCopied(message.id);
-      setCopyError(null);
-      window.setTimeout(() => setCopied(null), 1500);
-    } catch {
-      setCopyError("Could not copy this reply. Try again.");
-    }
-  }
-
   async function handleDelete() {
-    if (deleting) return;
+    if (deleting) {
+      return;
+    }
 
     setDeleting(true);
     setDeleteError(null);
 
     try {
       if (mode === "guest") {
-        if (!sessionId) throw new Error("Missing guest session.");
+        if (!sessionId) {
+          throw new Error("Missing guest session.");
+        }
+
         deleteGuestConversation(sessionId, conversation.id);
       } else {
         const response = await fetch(
@@ -593,7 +818,9 @@ export function ChatWorkspace({
         if (!response.ok) {
           const message =
             payload && typeof payload === "object"
-              ? ((payload as { error?: unknown }).error as string | undefined)
+              ? ((payload as { error?: unknown }).error as
+                  | string
+                  | undefined)
               : undefined;
 
           throw new Error(message ?? "Could not delete this chat.");
@@ -658,31 +885,14 @@ export function ChatWorkspace({
             )}
 
             <p className="mt-2 max-w-lg text-sm leading-7 text-muted">
-              Start a conversation and see where it takes you.
+              {sending
+                ? `${characterName} is preparing a greeting…`
+                : "Start a conversation and see where it takes you."}
             </p>
 
-            {starters.length > 0 && (
-              <div className="mt-10 grid w-full max-w-3xl gap-3 sm:grid-cols-2">
-                {starters.slice(0, 4).map((starter, index) => (
-                  <button
-                    key={starter}
-                    type="button"
-                    disabled={sending || creatingConversation}
-                    onClick={() => setDraft(starter)}
-                    className="group flex min-h-[76px] items-center justify-between gap-4 rounded-2xl border border-border/70 bg-surface/40 px-5 py-4 text-left text-sm leading-6 text-foreground backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-surface/80 hover:shadow-lg hover:shadow-primary/5 disabled:opacity-50 sm:px-6"
-                  >
-                    <span className="flex min-w-0 items-center gap-4">
-                      <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-xs font-semibold text-primary">
-                        0{index + 1}
-                      </span>
-                      <span>{starter}</span>
-                    </span>
-
-                    <span className="shrink-0 text-muted transition group-hover:translate-x-1 group-hover:text-primary">
-                      ↗
-                    </span>
-                  </button>
-                ))}
+            {sending && (
+              <div className="mt-6">
+                <ThinkingIndicator name={characterName} />
               </div>
             )}
           </section>
@@ -875,7 +1085,7 @@ export function ChatWorkspace({
                   ) {
                     event.preventDefault();
 
-                    if (draft.trim() && !sending) {
+                    if (draft.trim() && !sendingRef.current) {
                       void sendMessage(draft);
                     }
                   }

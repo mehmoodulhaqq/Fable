@@ -295,10 +295,16 @@ export async function getConversation(
   return loadConversation(userId, conversationId);
 }
 
+/**
+ * Returns an existing conversation for the character or creates
+ * an empty one when none exists.
+ *
+ * Opening greetings are generated separately by the chat API.
+ */
 export async function ensureConversationForCharacter(
   userId: string,
   characterId: string,
-  openingGreeting = "",
+  _openingGreeting = "",
 ): Promise<Conversation> {
   const supabase = await createClient();
 
@@ -311,10 +317,10 @@ export async function ensureConversationForCharacter(
     .limit(1)
     .maybeSingle();
 
-  if (findError) throw findError;
+  if (findError) {
+    throw findError;
+  }
 
-  // Existing conversations are returned unchanged.
-  // Opening greetings are only added to newly created conversations.
   if (existing) {
     const conversation = await loadConversation(userId, existing.id);
 
@@ -325,38 +331,17 @@ export async function ensureConversationForCharacter(
     return conversation;
   }
 
-  const { data: created, error } = await supabase
-    .from("conversations")
-    .insert({
-      character_id: characterId,
-      creator_id: userId,
-    })
-    .select("id, character_id, started_at, updated_at")
-    .single();
-
-  if (error || !created) {
-    throw error ?? new Error("Could not create the conversation.");
-  }
-
-  const greeting = openingGreeting.trim();
-
-  if (greeting) {
-    await addAssistantMessage(created.id, greeting);
-  }
-
-  const conversation = await loadConversation(userId, created.id);
-
-  if (!conversation) {
-    throw new Error("Could not load the conversation.");
-  }
-
-  return conversation;
+  return createConversationForCharacter(userId, characterId);
 }
 
+/**
+ * Creates a new empty conversation.
+ * The chat API generates and persists its opening greeting separately.
+ */
 export async function createConversationForCharacter(
   userId: string,
   characterId: string,
-  openingGreeting = "",
+  _openingGreeting = "",
 ): Promise<Conversation> {
   const supabase = await createClient();
 
@@ -373,17 +358,7 @@ export async function createConversationForCharacter(
     throw error ?? new Error("Could not create the conversation.");
   }
 
-  const greeting = openingGreeting.trim();
-
-  if (greeting) {
-    await addAssistantMessage(created.id, greeting);
-  }
-
-  const conversation = await loadConversation(userId, created.id);
-
-  if (!conversation) {
-    throw new Error("Could not load the conversation.");
-  }
+  const conversation = mapConversationRow(created);
 
   return conversation;
 }
@@ -418,7 +393,7 @@ export async function addUserMessage(
 
 /**
  * Saves an assistant message and returns its database-generated ID
- * and timestamp. This avoids reloading the conversation afterward.
+ * and timestamp.
  */
 export async function addAssistantMessage(
   conversationId: string,

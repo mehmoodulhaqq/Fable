@@ -21,8 +21,12 @@ import { streamGeminiText } from "@/server/ai/streaming";
 import {
   buildContext,
   type ConversationTurn,
+  type MemoryKind,
 } from "@/server/ai/context-manager";
-import { buildPrompt } from "@/server/ai/prompt-builder";
+import {
+  buildPrompt,
+  type ChatStyle,
+} from "@/server/ai/prompt-builder";
 import { extractMemoriesFromExchange } from "@/server/ai/memory-extraction-service";
 import {
   addMemory,
@@ -35,6 +39,8 @@ import {
 } from "@/server/security/authorization";
 
 const MAX_MESSAGE_LENGTH = 4000;
+const MAX_GREETING_LENGTH = 1000;
+const MAX_GREETINGS = 12;
 const GUEST_COOKIE = "fable_guest_session";
 const MAX_HISTORY_TURNS = 40;
 const MAX_CONTEXT_MEMORIES = 4;
@@ -48,8 +54,16 @@ interface IncomingMessage {
 
 interface SavedMemory {
   id: string;
-  kind: "preference" | "event" | "backstory";
+  kind: MemoryKind;
   content: string;
+}
+
+interface RetryState {
+  message: string;
+  previousMessages: IncomingMessage[];
+  removedMessageIds: string[];
+  isOpeningGreeting: boolean;
+  previousGreeting?: string;
 }
 
 function errorResponse(error: unknown) {
@@ -86,7 +100,9 @@ function errorResponse(error: unknown) {
 }
 
 function parseHistory(value: unknown): IncomingMessage[] {
-  if (!Array.isArray(value)) return [];
+  if (!Array.isArray(value)) {
+    return [];
+  }
 
   const now = new Date().toISOString();
 
@@ -141,89 +157,78 @@ function normalizeMemoryContent(content: string): string {
     .trim();
 }
 
-function getWords(value: string): Set<string> {
-  const ignoredWords = new Set([
-    "about",
-    "after",
-    "again",
-    "also",
-    "because",
-    "been",
-    "being",
-    "could",
-    "does",
-    "doing",
-    "from",
-    "have",
-    "here",
-    "into",
-    "just",
-    "like",
-    "more",
-    "most",
-    "only",
-    "other",
-    "really",
-    "some",
-    "such",
-    "than",
-    "that",
-    "their",
-    "them",
-    "then",
-    "there",
-    "these",
-    "they",
-    "this",
-    "those",
-    "through",
-    "very",
-    "want",
-    "what",
-    "when",
-    "where",
-    "which",
-    "while",
-    "with",
-    "would",
-    "your",
-  ]);
+function normalizeChatStyle(value: unknown): ChatStyle | undefined {
+  if (
+    value === "warm" ||
+    value === "concise" ||
+    value === "playful" ||
+    value === "formal"
+  ) {
+    return value;
+  }
 
-  return new Set(
-    normalizeMemoryContent(value)
-      .split(" ")
-      .filter((word) => word.length > 2 && !ignoredWords.has(word)),
-  );
+  return undefined;
 }
 
-function selectRelevantMemories(
-  memories: SavedMemory[],
-  message: string,
-): SavedMemory[] {
-  const messageWords = getWords(message);
-
-  if (messageWords.size === 0) {
+function parseGreetings(value: unknown): string[] {
+  if (!Array.isArray(value)) {
     return [];
   }
 
-  return memories
-    .map((memory) => {
-      const memoryWords = getWords(memory.content);
+  const seen = new Set<string>();
+  const greetings: string[] = [];
 
-      let score = 0;
+  for (const item of value) {
+    if (typeof item !== "string") {
+      continue;
+    }
 
-      for (const word of memoryWords) {
-        if (messageWords.has(word)) {
-          score++;
-        }
-      }
+    const greeting = item.trim().slice(0, MAX_GREETING_LENGTH);
 
-      return { memory, score };
-    })
-    .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, MAX_CONTEXT_MEMORIES)
-    .map((item) => item.memory);
+    if (!greeting || seen.has(greeting)) {
+      continue;
+    }
+
+    seen.add(greeting);
+    greetings.push(greeting);
+
+    if (greetings.length >= MAX_GREETINGS) {
+      break;
+    }
+  }
+
+  return greetings;
+}
+
+function createGreetingInstruction(
+  greetings: string[],
+  previousGreeting?: string,
+): string {
+  const configuredGreetings =
+    greetings.length > 0
+      ? greetings.map((greeting, index) => `${index + 1}. ${greeting}`).join("\n")
+      : "No configured greetings are available. Create a short, natural opening greeting that fits the character.";
+
+  return [
+    "This is the opening greeting of a new conversation.",
+    "You must speak as the character, not as an assistant explaining a task.",
+    "Choose one greeting from the configured options below and deliver it naturally.",
+    "Do not show the list, explain your choice, mention that you are selecting a greeting, or provide multiple alternatives.",
+    "Return only the greeting itself.",
+    "",
+    "CONFIGURED GREETINGS:",
+    configuredGreetings,
+    previousGreeting
+      ? [
+          "",
+          "The previous opening greeting was:",
+          previousGreeting,
+          "Choose a different configured greeting if another option is available. Do not repeat the previous greeting.",
+        ].join("\n")
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 function createTimingTracker() {
@@ -260,7 +265,9 @@ function streamResponse(
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (event: Record<string, unknown>) => {
-        if (cancelled) return;
+        if (cancelled) {
+          return;
+        }
 
         controller.enqueue(
           encoder.encode(`${JSON.stringify(event)}\n`),
@@ -301,6 +308,55 @@ function streamResponse(
   });
 }
 
+function prepareRetry(
+  messages: IncomingMessage[],
+  retryMessageId: string,
+  greetingRequested: boolean,
+): RetryState | null {
+  const targetIndex = messages.findIndex(
+    (item) =>
+      item.id === retryMessageId &&
+      item.role === "assistant",
+  );
+
+  if (targetIndex < 0) {
+    return null;
+  }
+
+  let userIndex = targetIndex - 1;
+
+  while (
+    userIndex >= 0 &&
+    messages[userIndex].role !== "user"
+  ) {
+    userIndex--;
+  }
+
+  // An opening greeting has no preceding user message.
+  if (userIndex < 0) {
+    if (!greetingRequested || targetIndex !== 0) {
+      return null;
+    }
+
+    return {
+      message: "",
+      previousMessages: messages.slice(0, targetIndex),
+      removedMessageIds: messages.slice(targetIndex).map((item) => item.id),
+      isOpeningGreeting: true,
+      previousGreeting: messages[targetIndex].content,
+    };
+  }
+
+  return {
+    message: messages[userIndex].content
+      .trim()
+      .slice(0, MAX_MESSAGE_LENGTH),
+    previousMessages: messages.slice(0, userIndex),
+    removedMessageIds: messages.slice(userIndex).map((item) => item.id),
+    isOpeningGreeting: false,
+  };
+}
+
 export async function POST(request: Request) {
   const timing = createTimingTracker();
 
@@ -323,18 +379,6 @@ export async function POST(request: Request) {
 
     const requestBody = body as Record<string, unknown>;
 
-    // Opening greetings are persisted when a conversation is created.
-    // They must never be submitted to Gemini as chat requests.
-    if (requestBody.greeting === true) {
-      return NextResponse.json(
-        {
-          error:
-            "Opening greetings are added when a conversation is created.",
-        },
-        { status: 400 },
-      );
-    }
-
     const {
       characterId,
       message,
@@ -344,6 +388,10 @@ export async function POST(request: Request) {
       retryMessageId,
     } = requestBody;
 
+    const greetingRequested = requestBody.greeting === true;
+    const chatStyle = normalizeChatStyle(requestBody.chatStyle);
+    const configuredGreetings = parseGreetings(requestBody.greetings);
+
     if (typeof characterId !== "string" || !characterId.trim()) {
       return NextResponse.json(
         { error: "A character is required." },
@@ -351,14 +399,22 @@ export async function POST(request: Request) {
       );
     }
 
-    if (typeof message !== "string" || !message.trim()) {
+    const isRetry =
+      typeof retryMessageId === "string" &&
+      retryMessageId.trim().length > 0;
+
+    if (
+      !greetingRequested &&
+      (typeof message !== "string" || !message.trim())
+    ) {
       return NextResponse.json(
         { error: "A message is required." },
         { status: 400 },
       );
     }
 
-    let trimmedMessage = message.trim();
+    let trimmedMessage =
+      typeof message === "string" ? message.trim() : "";
 
     if (trimmedMessage.length > MAX_MESSAGE_LENGTH) {
       return NextResponse.json(
@@ -379,8 +435,10 @@ export async function POST(request: Request) {
 
     if (!user) {
       stageStartedAt = timing.startStage();
+
       const cookieStore = await cookies();
       const guestCookie = cookieStore.get(GUEST_COOKIE)?.value;
+
       timing.mark("guestSessionCheckMs", stageStartedAt);
 
       if (!guestCookie) {
@@ -403,9 +461,10 @@ export async function POST(request: Request) {
       isGuest = true;
     }
 
-    // Load only the fields needed for chat.
     stageStartedAt = timing.startStage();
+
     const character = await getCharacterForChat(characterId);
+
     timing.mark("characterLoadMs", stageStartedAt);
 
     if (!character) {
@@ -415,7 +474,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // Guests can only chat with public characters.
     if (isGuest && character.visibility !== "public") {
       return NextResponse.json(
         {
@@ -425,8 +483,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // Signed-in users may chat with public characters.
-    // Private characters are restricted to their creator.
     if (
       !isGuest &&
       character.visibility === "private" &&
@@ -438,7 +494,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // Start independent preparation work.
     const memoriesPromise: Promise<SavedMemory[]> =
       !isGuest && user
         ? (async () => {
@@ -451,11 +506,13 @@ export async function POST(request: Request) {
                   user.id,
                 );
 
-              return memories.map((memory) => ({
-                id: memory.id,
-                kind: memory.kind,
-                content: memory.content,
-              }));
+              return memories
+                .map((memory) => ({
+                  id: memory.id,
+                  kind: memory.kind,
+                  content: memory.content,
+                }))
+                .filter((memory) => memory.content.trim().length > 0);
             } catch (error) {
               console.error(
                 "Could not retrieve character memories",
@@ -483,17 +540,39 @@ export async function POST(request: Request) {
       }
     })();
 
+    let previousMessages: IncomingMessage[] = [];
     let previousTurns: ConversationTurn[] = [];
     let registeredConversation: Conversation | null = null;
-    let retryMessageIds: string[] = [];
     let conversationToReplace: Conversation | null = null;
-    let guestPreviousMessages: IncomingMessage[] = [];
+    let retryState: RetryState | null = null;
+    let guestConversationId =
+      typeof conversationId === "string" &&
+      conversationId.trim().length <= 100
+        ? conversationId.trim()
+        : "";
 
     stageStartedAt = timing.startStage();
 
     if (isGuest) {
-      guestPreviousMessages = parseHistory(history);
-      previousTurns = toTurns(guestPreviousMessages);
+      previousMessages = parseHistory(history);
+
+      if (isRetry) {
+        retryState = prepareRetry(
+          previousMessages,
+          (retryMessageId as string).trim(),
+          greetingRequested,
+        );
+
+        if (!retryState) {
+          return NextResponse.json(
+            { error: "The reply to retry could not be found." },
+            { status: 404 },
+          );
+        }
+
+        trimmedMessage = retryState.message;
+        previousMessages = retryState.previousMessages;
+      }
     } else {
       const userId = user!.id;
 
@@ -508,85 +587,108 @@ export async function POST(request: Request) {
         : null;
 
       if (
-        typeof retryMessageId === "string" &&
-        retryMessageId.trim()
+        requestedConversationId &&
+        (!registeredConversation ||
+          registeredConversation.characterId !== characterId)
       ) {
-        const targetMessageId = retryMessageId.trim();
+        return NextResponse.json(
+          { error: "Conversation not found." },
+          { status: 404 },
+        );
+      }
 
-        if (
-          !registeredConversation ||
-          registeredConversation.characterId !== characterId
-        ) {
+      if (isRetry) {
+        if (!registeredConversation) {
           return NextResponse.json(
             { error: "Conversation not found." },
             { status: 404 },
           );
         }
 
-        const targetIndex =
-          registeredConversation.messages.findIndex(
-            (item) =>
-              item.id === targetMessageId &&
-              item.role === "assistant",
-          );
+        retryState = prepareRetry(
+          registeredConversation.messages.map((item) => ({
+            id: item.id,
+            role: item.role,
+            content: item.content,
+            createdAt: item.createdAt,
+          })),
+          (retryMessageId as string).trim(),
+          greetingRequested,
+        );
 
-        if (targetIndex < 0) {
+        if (!retryState) {
           return NextResponse.json(
-            { error: "Reply not found." },
+            { error: "The reply to retry could not be found." },
             { status: 404 },
           );
         }
 
-        let retryUserIndex = targetIndex - 1;
-
-        while (
-          retryUserIndex >= 0 &&
-          registeredConversation.messages[retryUserIndex].role !==
-            "user"
-        ) {
-          retryUserIndex--;
-        }
-
-        if (retryUserIndex < 0) {
-          return NextResponse.json(
-            { error: "Could not find the message to retry." },
-            { status: 400 },
-          );
-        }
-
-        trimmedMessage = registeredConversation.messages[
-          retryUserIndex
-        ].content
-          .trim()
-          .slice(0, MAX_MESSAGE_LENGTH);
-
-        previousTurns = toTurns(
-          registeredConversation.messages.slice(0, retryUserIndex),
-        );
-
-        retryMessageIds = registeredConversation.messages
-          .slice(retryUserIndex)
-          .map((item) => item.id);
-
+        trimmedMessage = retryState.message;
+        previousMessages = retryState.previousMessages;
         conversationToReplace = registeredConversation;
       } else {
-        previousTurns = registeredConversation?.messages
-          ? toTurns(registeredConversation.messages)
-          : [];
+        previousMessages = registeredConversation?.messages.map((item) => ({
+          id: item.id,
+          role: item.role,
+          content: item.content,
+          createdAt: item.createdAt,
+        })) ?? [];
+      }
+
+      // Create/find the conversation before generating an opening greeting.
+      if (
+        greetingRequested &&
+        !isRetry &&
+        !registeredConversation
+      ) {
+        registeredConversation = await ensureConversationForCharacter(
+          userId,
+          characterId,
+        );
+
+        if (registeredConversation.characterId !== characterId) {
+          return NextResponse.json(
+            { error: "Conversation not found." },
+            { status: 404 },
+          );
+        }
       }
     }
 
+    previousTurns = toTurns(previousMessages);
+
     timing.mark("conversationLoadMs", stageStartedAt);
+
+    // An opening greeting must only be generated for an empty conversation.
+    // This prevents duplicate greetings after refresh or reopening a chat.
+    if (greetingRequested && !isRetry && previousMessages.length > 0) {
+      const existingConversation = isGuest
+        ? (() => {
+            const conversation = toConversation(previousMessages);
+            conversation.id = guestConversationId || conversation.id;
+            conversation.characterId = characterId;
+            return conversation;
+          })()
+        : registeredConversation;
+
+      if (existingConversation) {
+        return streamResponse(async (send) => {
+          send({
+            type: "done",
+            conversation: existingConversation,
+          });
+        });
+      }
+    }
 
     const [savedMemories, promptDetails] = await Promise.all([
       memoriesPromise,
       promptDetailsPromise,
     ]);
 
-    const relevantMemories = selectRelevantMemories(
-      savedMemories,
-      trimmedMessage,
-    );
+    // Keep persistent memories independent of keyword matching against
+    // the latest message. The context builder applies the final limit.
+    const contextMemories = savedMemories.slice(-MAX_CONTEXT_MEMORIES);
 
     const definition =
       promptDetails?.definition ||
@@ -602,29 +704,41 @@ export async function POST(request: Request) {
 
     const speakingStyle = promptDetails?.speakingStyle ?? "";
 
-    stageStartedAt = timing.startStage();
-
     const context = buildContext({
       turns: previousTurns,
-      memories: relevantMemories,
+      memories: contextMemories,
     });
+
+    const taskInstruction = greetingRequested
+      ? createGreetingInstruction(
+          configuredGreetings,
+          retryState?.previousGreeting,
+        )
+      : undefined;
+
+    stageStartedAt = timing.startStage();
 
     const prompt = buildPrompt({
       definition,
       speakingStyle,
-      message: trimmedMessage,
       context,
+      message: greetingRequested ? undefined : trimmedMessage,
+      chatStyle,
+      taskInstruction,
     });
 
     timing.mark("promptBuildMs", stageStartedAt);
 
-    // Every request reaching this point represents a real user message.
-    const userMessage: IncomingMessage = {
-      id: crypto.randomUUID(),
-      role: "user",
-      content: trimmedMessage,
-      createdAt: new Date().toISOString(),
-    };
+    // Only normal user turns create a user message.
+    // Opening greetings are assistant-only messages.
+    const userMessage: IncomingMessage | null = greetingRequested
+      ? null
+      : {
+          id: crypto.randomUUID(),
+          role: "user",
+          content: trimmedMessage,
+          createdAt: new Date().toISOString(),
+        };
 
     const assistantMessageId = crypto.randomUUID();
 
@@ -670,19 +784,13 @@ export async function POST(request: Request) {
 
       if (isGuest) {
         const messages = [
-          ...guestPreviousMessages,
-          userMessage,
+          ...previousMessages,
+          ...(userMessage ? [userMessage] : []),
           assistantMessage,
         ];
 
         const conversation = toConversation(messages);
-
-        conversation.id =
-          typeof conversationId === "string" &&
-          conversationId.length <= 100
-            ? conversationId
-            : conversation.id;
-
+        conversation.id = guestConversationId || conversation.id;
         conversation.characterId = characterId;
 
         timing.log({
@@ -709,31 +817,35 @@ export async function POST(request: Request) {
 
       const conversation =
         conversationToReplace ??
-        (registeredConversation &&
-        registeredConversation.characterId === characterId
-          ? registeredConversation
-          : await ensureConversationForCharacter(
-              userId,
-              characterId,
-            ));
+        registeredConversation ??
+        (await ensureConversationForCharacter(
+          userId,
+          characterId,
+        ));
 
-      if (retryMessageIds.length > 0) {
+      if (conversation.characterId !== characterId) {
+        throw new Error("Conversation not found.");
+      }
+
+      if (retryState?.removedMessageIds.length) {
         await truncateConversationAfter(
           userId,
           conversation.id,
-          retryMessageIds,
+          retryState.removedMessageIds,
         );
       }
 
       const savedMessages: ConversationMessage[] = [];
 
-      const savedUserMessage = await addUserMessage(
-        userId,
-        conversation.id,
-        trimmedMessage,
-      );
+      if (userMessage) {
+        const savedUserMessage = await addUserMessage(
+          userId,
+          conversation.id,
+          trimmedMessage,
+        );
 
-      savedMessages.push(savedUserMessage);
+        savedMessages.push(savedUserMessage);
+      }
 
       const savedAssistantMessage = await addAssistantMessage(
         conversation.id,
@@ -742,15 +854,13 @@ export async function POST(request: Request) {
 
       savedMessages.push(savedAssistantMessage);
 
-      // Reconstruct the final conversation from existing history
-      // and the newly inserted database rows.
-      // This avoids reloading the entire conversation after every reply.
-      const existingMessages =
-        retryMessageIds.length > 0
-          ? conversation.messages.filter(
-              (item) => !retryMessageIds.includes(item.id),
-            )
-          : conversation.messages;
+      const removedIds = new Set(
+        retryState?.removedMessageIds ?? [],
+      );
+
+      const existingMessages = conversation.messages.filter(
+        (item) => !removedIds.has(item.id),
+      );
 
       const finalConversation: Conversation = {
         ...conversation,
@@ -778,58 +888,60 @@ export async function POST(request: Request) {
         conversation: finalConversation,
       });
 
-      // Run memory extraction after the response finishes.
-      // This no longer delays completion of the chat stream.
-      if (userMessage) {
-        after(async () => {
-          try {
-            const candidates = await extractMemoriesFromExchange({
-              userMessage: trimmedMessage,
-              assistantMessage: reply,
-              existingMemories: savedMemories.map((memory) => ({
-                kind: memory.kind,
-                content: memory.content,
-              })),
-            });
+      // Opening greetings do not have a user exchange to extract memories from.
+      if (!userMessage) {
+        return;
+      }
 
-            const existingContent = new Set(
-              savedMemories.map((memory) =>
-                normalizeMemoryContent(memory.content),
-              ),
+      // Keep automatic extraction outside the response path.
+      after(async () => {
+        try {
+          const candidates = await extractMemoriesFromExchange({
+            userMessage: trimmedMessage,
+            assistantMessage: reply,
+            existingMemories: savedMemories.map((memory) => ({
+              kind: memory.kind,
+              content: memory.content,
+            })),
+          });
+
+          const existingContent = new Set(
+            savedMemories.map((memory) =>
+              normalizeMemoryContent(memory.content),
+            ),
+          );
+
+          for (const candidate of candidates) {
+            const normalizedContent = normalizeMemoryContent(
+              candidate.content,
             );
 
-            for (const candidate of candidates) {
-              const normalizedContent = normalizeMemoryContent(
+            if (
+              !normalizedContent ||
+              existingContent.has(normalizedContent)
+            ) {
+              continue;
+            }
+
+            try {
+              await addMemory(
+                characterId,
+                candidate.kind,
                 candidate.content,
               );
 
-              if (
-                !normalizedContent ||
-                existingContent.has(normalizedContent)
-              ) {
-                continue;
-              }
-
-              try {
-                await addMemory(
-                  characterId,
-                  candidate.kind,
-                  candidate.content,
-                );
-
-                existingContent.add(normalizedContent);
-              } catch (error) {
-                console.error(
-                  "Could not save extracted memory",
-                  error,
-                );
-              }
+              existingContent.add(normalizedContent);
+            } catch (error) {
+              console.error(
+                "Could not save extracted memory",
+                error,
+              );
             }
-          } catch (error) {
-            console.error("Memory extraction failed", error);
           }
-        });
-      }
+        } catch (error) {
+          console.error("Memory extraction failed", error);
+        }
+      });
     });
   } catch (error) {
     timing.log();

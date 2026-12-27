@@ -1,4 +1,3 @@
-
 "use client";
 
 /**
@@ -31,6 +30,10 @@ const CHATS_PREFIX = "fable.guest.chats.";
 
 const cookiePromises = new Map<string, Promise<boolean>>();
 
+function createId(prefix: string): string {
+  return `${prefix}-${crypto.randomUUID()}`;
+}
+
 function isValidSessionId(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -48,6 +51,7 @@ export function getOrCreateSessionId(): string {
 
   try {
     const existing = window.localStorage.getItem(SESSION_KEY);
+
     if (isValidSessionId(existing)) {
       return existing;
     }
@@ -58,6 +62,7 @@ export function getOrCreateSessionId(): string {
         : `guest-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
     window.localStorage.setItem(SESSION_KEY, created);
+
     return created;
   } catch {
     return "";
@@ -74,6 +79,7 @@ export function ensureGuestCookie(sessionId: string): Promise<boolean> {
   }
 
   const cached = cookiePromises.get(sessionId);
+
   if (cached) {
     return cached;
   }
@@ -85,6 +91,7 @@ export function ensureGuestCookie(sessionId: string): Promise<boolean> {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionId }),
       });
+
       return response.ok;
     } catch {
       return false;
@@ -92,6 +99,7 @@ export function ensureGuestCookie(sessionId: string): Promise<boolean> {
   })();
 
   cookiePromises.set(sessionId, promise);
+
   return promise;
 }
 
@@ -194,38 +202,18 @@ export function saveGuestConversation(
   persistAll(sessionId, conversations);
 }
 
-/** Create a fresh guest conversation for a character. */
+/** Create a fresh, empty guest conversation for a character. */
 export function createGuestConversation(
   sessionId: string,
   characterId: string,
-  openingGreeting = "",
 ): GuestConversation {
   const now = new Date().toISOString();
 
-  const greeting = openingGreeting.trim();
-
-  const messages: GuestMessage[] = greeting
-    ? [
-        {
-          id:
-            typeof crypto !== "undefined" && "randomUUID" in crypto
-              ? crypto.randomUUID()
-              : `message-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-          role: "assistant",
-          content: greeting,
-          createdAt: now,
-        },
-      ]
-    : [];
-
   const conversation: GuestConversation = {
-    id:
-      typeof crypto !== "undefined" && "randomUUID" in crypto
-        ? crypto.randomUUID()
-        : `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    id: createId("chat"),
     characterId,
     guestSessionId: sessionId,
-    messages,
+    messages: [],
     startedAt: now,
     updatedAt: now,
   };
@@ -233,6 +221,67 @@ export function createGuestConversation(
   saveGuestConversation(sessionId, conversation);
 
   return conversation;
+}
+
+/**
+ * Replace the opening assistant greeting in a guest conversation.
+ *
+ * This is used when the AI generates a replacement greeting. It never
+ * creates a user message and never adds a second opening greeting.
+ */
+export function replaceGuestOpeningGreeting(
+  sessionId: string,
+  conversationId: string,
+  greeting: GuestMessage,
+): GuestConversation | null {
+  if (
+    greeting.role !== "assistant" ||
+    !greeting.content.trim()
+  ) {
+    return null;
+  }
+
+  const conversation = getGuestConversation(
+    sessionId,
+    conversationId,
+  );
+
+  if (!conversation) {
+    return null;
+  }
+
+  const firstUserIndex = conversation.messages.findIndex(
+    (message) => message.role === "user",
+  );
+
+  const beforeFirstUser =
+    firstUserIndex === -1
+      ? conversation.messages
+      : conversation.messages.slice(0, firstUserIndex);
+
+  const existingGreetingIndex = beforeFirstUser.findIndex(
+    (message) => message.role === "assistant",
+  );
+
+  let nextMessages: GuestMessage[];
+
+  if (existingGreetingIndex >= 0) {
+    nextMessages = [...conversation.messages];
+
+    nextMessages[existingGreetingIndex] = greeting;
+  } else {
+    nextMessages = [greeting, ...conversation.messages];
+  }
+
+  const updatedConversation: GuestConversation = {
+    ...conversation,
+    messages: nextMessages,
+    updatedAt: new Date().toISOString(),
+  };
+
+  saveGuestConversation(sessionId, updatedConversation);
+
+  return updatedConversation;
 }
 
 /** Delete a guest conversation owned by this session. */

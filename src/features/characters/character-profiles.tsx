@@ -149,7 +149,7 @@ export function CharacterProfileView({
             <div className="flex flex-wrap gap-3 pt-2">
               <Link
                 href={chatHref}
-                className="group inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-linear-to-r from-cyan-300 via-blue-400 to-violet-400 px-6 text-sm font-semibold text-slate-950 shadow-[0_0_25px_rgba(56,189,248,0.15)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_0_35px_rgba(56,189,248,0.3)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-surface sm:flex-none"
+                className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-linear-to-r from-cyan-300 via-blue-400 to-violet-400 px-6 text-sm font-semibold text-slate-950 shadow-[0_0_25px_rgba(56,189,248,0.15)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_0_35px_rgba(56,189,248,0.3)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
               >
                 Start chatting
                 <span
@@ -163,7 +163,7 @@ export function CharacterProfileView({
               {isOwner ? (
                 <Link
                   href={`/characters/${character.id}/edit`}
-                  className="inline-flex min-h-12 flex-1 items-center justify-center rounded-xl border border-white/15 bg-white/5 px-6 text-sm font-medium text-foreground backdrop-blur transition-colors hover:border-cyan-300/30 hover:bg-white/10 sm:flex-none"
+                  className="inline-flex min-h-12 items-center justify-center rounded-xl border border-white/15 bg-white/5 px-6 text-sm font-medium text-foreground backdrop-blur transition-colors hover:border-cyan-300/30 hover:bg-white/10"
                 >
                   Edit character
                 </Link>
@@ -192,42 +192,6 @@ export function CharacterProfileView({
           {character.description}
         </p>
       </section>
-
-      {/* Conversation starters */}
-      {character.greetings.length > 0 ? (
-        <section
-          aria-labelledby="character-starters-heading"
-          className="grid gap-4"
-        >
-          <div className="grid gap-1">
-            <h2
-              id="character-starters-heading"
-              className="text-lg font-semibold tracking-tight text-foreground"
-            >
-              Start a conversation
-            </h2>
-            <p className="text-sm text-muted">
-              Pick a conversation starter or begin with your own message.
-            </p>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            {character.greetings.map((greeting) => (
-              <Link
-                key={greeting}
-                href={`${chatHref}?prompt=${encodeURIComponent(greeting)}`}
-                className="group rounded-2xl border border-line bg-surface p-4 text-sm leading-relaxed text-foreground transition-all duration-200 hover:-translate-y-0.5 hover:border-cyan-300/40 hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
-              >
-                <span className="mb-3 block text-lg text-cyan-300">“</span>
-                {greeting}
-                <span className="mt-3 block text-xs font-semibold text-cyan-300 opacity-0 transition-opacity group-hover:opacity-100">
-                  Start this conversation →
-                </span>
-              </Link>
-            ))}
-          </div>
-        </section>
-      ) : null}
     </article>
   );
 }

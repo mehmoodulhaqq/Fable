@@ -1,4 +1,3 @@
-
 "use client";
 
 import Link from "next/link";
@@ -17,15 +16,13 @@ import {
   type GuestConversation,
 } from "@/lib/guest-chat";
 
-/** Ensures a guest session, creates a new conversation, then opens it. */
+/** Ensures a guest session, creates an empty conversation, then opens it. */
 export function GuestChatStart({
   characterId,
   prompt = "",
-  greeting = "",
 }: {
   characterId: string;
   prompt?: string;
-  greeting?: string;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -47,12 +44,17 @@ export function GuestChatStart({
           throw new Error("Guest storage is unavailable.");
         }
 
-        await ensureGuestCookie(sessionId);
+        const cookieReady = await ensureGuestCookie(sessionId);
 
+        if (!cookieReady) {
+          throw new Error("Could not verify the guest session.");
+        }
+
+        // No greeting is selected or inserted by the client.
+        // The chat workspace asks the AI to generate the opening message.
         const conversation = createGuestConversation(
           sessionId,
           characterId,
-          greeting,
         );
 
         if (!cancelled) {
@@ -76,7 +78,7 @@ export function GuestChatStart({
     return () => {
       cancelled = true;
     };
-  }, [characterId, greeting, prompt, router]);
+  }, [characterId, prompt, router]);
 
   if (error) {
     return (
@@ -124,13 +126,22 @@ export function GuestChatView({
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
     const id = getOrCreateSessionId();
 
     void ensureGuestCookie(id).finally(() => {
+      if (cancelled) {
+        return;
+      }
+
       setSessionId(id);
       setConversation(getGuestConversation(id, conversationId));
       setReady(true);
     });
+
+    return () => {
+      cancelled = true;
+    };
   }, [conversationId]);
 
   if (!ready) {
@@ -180,7 +191,9 @@ function conversationSummary(conv: GuestConversation) {
 
   return {
     count: conv.messages.length,
-    preview: last ? last.content.replace(/\s+/g, " ").trim().slice(0, 80) : "",
+    preview: last
+      ? last.content.replace(/\s+/g, " ").trim().slice(0, 80)
+      : "",
   };
 }
 
@@ -196,11 +209,18 @@ export function GuestChatsList({
     useState<GuestConversation[] | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     const sessionId = getOrCreateSessionId();
 
     void ensureGuestCookie(sessionId).then(() => {
-      setConversations(listGuestConversations(sessionId));
+      if (!cancelled) {
+        setConversations(listGuestConversations(sessionId));
+      }
     });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   if (conversations === null) {
@@ -321,15 +341,24 @@ export function GuestHistoryList({
     useState<GuestConversation[] | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     const sessionId = getOrCreateSessionId();
 
     void ensureGuestCookie(sessionId).then(() => {
+      if (cancelled) {
+        return;
+      }
+
       setConversations(
         listGuestConversations(sessionId).filter(
           (conversation) => conversation.characterId === characterId,
         ),
       );
     });
+
+    return () => {
+      cancelled = true;
+    };
   }, [characterId]);
 
   if (conversations === null) {
