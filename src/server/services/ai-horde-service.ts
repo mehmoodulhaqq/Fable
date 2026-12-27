@@ -1,8 +1,11 @@
 
 const HORDE_API_URL = "https://aihorde.net/api/v2";
 
-const DEFAULT_TIMEOUT_MS = 240_000;
+const DEFAULT_TIMEOUT_MS = 180_000;
+const MODEL_TIMEOUT_MS = 60_000;
 const POLL_INTERVAL_MS = 2_000;
+const REQUEST_TIMEOUT_MS = 12_000;
+const GENERATION_STEPS = 20;
 
 type HordeModel = {
   name: string;
@@ -45,7 +48,7 @@ export type HordeImageResult = {
 };
 
 function getApiKey(): string {
-  const apiKey = process.env.AI_HORDE_API_KEY;
+  const apiKey = process.env.AI_HORDE_API_KEY?.trim();
 
   if (!apiKey) {
     throw new Error("AI_HORDE_API_KEY is not configured.");
@@ -63,11 +66,13 @@ function getConfiguredModels(): string[] {
     .map((model) => model?.trim())
     .filter((model): model is string => Boolean(model));
 
-  if (models.length === 0) {
+  const uniqueModels = [...new Set(models)];
+
+  if (uniqueModels.length === 0) {
     throw new Error("No AI Horde models are configured.");
   }
 
-  return [...new Set(models)];
+  return uniqueModels;
 }
 
 function getHeaders(): HeadersInit {
@@ -75,13 +80,23 @@ function getHeaders(): HeadersInit {
     apikey: getApiKey(),
     "Content-Type": "application/json",
     "Client-Agent":
-      process.env.AI_HORDE_CLIENT_AGENT || "Fable:1.0",
+      process.env.AI_HORDE_CLIENT_AGENT?.trim() || "Fable:1.0",
   };
 }
 
-async function readJson<T>(
-  response: Response,
-): Promise<T> {
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit = {},
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<Response> {
+  return fetch(url, {
+    ...options,
+    signal: AbortSignal.timeout(timeoutMs),
+    cache: "no-store",
+  });
+}
+
+async function readJson<T>(response: Response): Promise<T> {
   const body = await response.text();
 
   let data: unknown;
@@ -114,12 +129,11 @@ async function readJson<T>(
 async function getAvailableModels(): Promise<string[]> {
   const configuredModels = getConfiguredModels();
 
-  const response = await fetch(
+  const response = await fetchWithTimeout(
     `${HORDE_API_URL}/status/models`,
     {
       method: "GET",
       headers: getHeaders(),
-      cache: "no-store",
     },
   );
 
@@ -135,6 +149,7 @@ async function getAvailableModels(): Promise<string[]> {
       .map((model) => model.name),
   );
 
+  // Preserve the configured model priority.
   const matchingModels = configuredModels.filter(
     (model) => onlineModelNames.has(model),
   );
@@ -174,34 +189,34 @@ function validateDimensions(
 
 async function submitGeneration(
   prompt: string,
-  models: string[],
+  model: string,
   width: number,
   height: number,
   isNsfw: boolean,
 ): Promise<string> {
-  const response = await fetch(
+  const response = await fetchWithTimeout(
     `${HORDE_API_URL}/generate/async`,
     {
       method: "POST",
       headers: getHeaders(),
-      cache: "no-store",
       body: JSON.stringify({
         prompt,
         params: {
           width,
           height,
-          steps: 25,
+          steps: GENERATION_STEPS,
           cfg_scale: 7,
           sampler_name: "k_euler",
           n: 1,
           karras: true,
           tiling: false,
         },
-        models,
+        // Only one model is submitted per attempt.
+        models: [model],
         nsfw: isNsfw,
         censor_nsfw: false,
         trusted_workers: false,
-        slow_workers: true,
+        slow_workers: false,
         r2: true,
         shared: false,
         replacement_filter: true,
@@ -214,7 +229,7 @@ async function submitGeneration(
 
   if (!data.id) {
     throw new Error(
-      "AI Horde accepted the request without returning a generation ID.",
+      `AI Horde did not return a generation ID for ${model}.`,
     );
   }
 
@@ -224,12 +239,11 @@ async function submitGeneration(
 async function checkGeneration(
   generationId: string,
 ): Promise<HordeCheckResponse> {
-  const response = await fetch(
+  const response = await fetchWithTimeout(
     `${HORDE_API_URL}/generate/check/${generationId}`,
     {
       method: "GET",
       headers: getHeaders(),
-      cache: "no-store",
     },
   );
 
@@ -239,20 +253,40 @@ async function checkGeneration(
 async function getGenerationResult(
   generationId: string,
 ): Promise<HordeStatusResponse> {
-  const response = await fetch(
+  const response = await fetchWithTimeout(
     `${HORDE_API_URL}/generate/status/${generationId}`,
     {
       method: "GET",
       headers: getHeaders(),
-      cache: "no-store",
     },
   );
 
   return readJson<HordeStatusResponse>(response);
 }
 
+async function cancelGeneration(
+  generationId: string,
+): Promise<void> {
+  try {
+    await fetchWithTimeout(
+      `${HORDE_API_URL}/generate/status/${generationId}`,
+      {
+        method: "DELETE",
+        headers: getHeaders(),
+      },
+      5_000,
+    );
+  } catch (error) {
+    console.warn(
+      "[AI Horde] Could not cancel generation:",
+      error instanceof Error ? error.message : error,
+    );
+  }
+}
+
 async function waitForGeneration(
   generationId: string,
+  model: string,
   timeoutMs: number,
 ): Promise<HordeImageResult> {
   const startedAt = Date.now();
@@ -262,7 +296,7 @@ async function waitForGeneration(
 
     if (status.faulted) {
       throw new Error(
-        "AI Horde generation failed on its workers.",
+        `AI Horde generation failed on ${model}.`,
       );
     }
 
@@ -272,7 +306,7 @@ async function waitForGeneration(
 
       if (result.faulted) {
         throw new Error(
-          "AI Horde reported a failed generation.",
+          `AI Horde reported a failed generation on ${model}.`,
         );
       }
 
@@ -282,23 +316,26 @@ async function waitForGeneration(
 
       if (!generation?.img) {
         throw new Error(
-          "AI Horde finished without returning an uncensored image.",
+          `AI Horde finished ${model} without returning an uncensored image.`,
         );
       }
 
       return {
         imageUrl: generation.img,
-        model: generation.model || "Unknown",
+        model: generation.model || model,
         seed: generation.seed,
         provider: "ai-horde",
       };
     }
 
-    await sleep(POLL_INTERVAL_MS);
+    const remainingTime =
+      timeoutMs - (Date.now() - startedAt);
+
+    await sleep(Math.min(POLL_INTERVAL_MS, remainingTime));
   }
 
   throw new Error(
-    `AI Horde generation timed out after ${Math.round(timeoutMs / 1000)} seconds.`,
+    `${model} timed out after ${Math.round(timeoutMs / 1000)} seconds.`,
   );
 }
 
@@ -323,15 +360,78 @@ export async function generateWithAiHorde({
     throw new Error("Invalid AI Horde timeout.");
   }
 
+  const startedAt = Date.now();
   const models = await getAvailableModels();
 
-  const generationId = await submitGeneration(
-    prompt.trim(),
-    models,
-    width,
-    height,
-    isNsfw,
+  const perModelTimeout = Math.min(
+    MODEL_TIMEOUT_MS,
+    Math.max(1, Math.floor(timeoutMs / models.length)),
   );
 
-  return waitForGeneration(generationId, timeoutMs);
+  const failures: string[] = [];
+
+  for (const model of models) {
+    const remainingTime = timeoutMs - (Date.now() - startedAt);
+
+    if (remainingTime <= 0) {
+      break;
+    }
+
+    const attemptTimeout = Math.min(
+      perModelTimeout,
+      remainingTime,
+    );
+
+    let generationId: string | undefined;
+
+    const modelStartedAt = Date.now();
+
+    try {
+      console.info(
+        `[AI Horde] Trying model: ${model}`,
+      );
+
+      generationId = await submitGeneration(
+        prompt.trim(),
+        model,
+        width,
+        height,
+        isNsfw,
+      );
+
+      const result = await waitForGeneration(
+        generationId,
+        model,
+        attemptTimeout,
+      );
+
+      console.info(
+        `[AI Horde] Success: ${model} (${Math.round(
+          (Date.now() - modelStartedAt) / 1000,
+        )}s)`,
+      );
+
+      return result;
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Unknown generation error";
+
+      failures.push(`${model}: ${message}`);
+
+      console.warn(
+        `[AI Horde] Model failed: ${model}. Moving to the next model.`,
+        message,
+      );
+
+      if (generationId) {
+        await cancelGeneration(generationId);
+      }
+    }
+  }
+
+  throw new Error(
+    `All AI Horde models failed. ${failures.join(" | ")}`,
+  );
 }
