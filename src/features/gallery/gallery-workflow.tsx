@@ -14,7 +14,7 @@ function MoreIcon() {
     <svg
       viewBox="0 0 24 24"
       fill="currentColor"
-      className="size-5"
+      className="size-[18px]"
       aria-hidden="true"
     >
       <circle cx="5" cy="12" r="1.7" />
@@ -32,7 +32,7 @@ function CloseIcon() {
       stroke="currentColor"
       strokeWidth="1.8"
       strokeLinecap="round"
-      className="size-5"
+      className="size-[18px]"
       aria-hidden="true"
     >
       <path d="m18 6-12 12M6 6l12 12" />
@@ -76,6 +76,28 @@ function TrashIcon() {
   );
 }
 
+function ImagePlaceholder() {
+  return (
+    <div className="flex h-full min-h-32 flex-col items-center justify-center gap-2 bg-surface-raised p-4 text-muted">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="size-7 opacity-60"
+        aria-hidden="true"
+      >
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <circle cx="8.5" cy="8.5" r="1.5" />
+        <path d="m21 15-5-5L5 21" />
+      </svg>
+      <span className="text-center text-xs">No preview available</span>
+    </div>
+  );
+}
+
 function GalleryImage({
   src,
   alt = "Saved generated image",
@@ -93,23 +115,20 @@ function GalleryImage({
 
   if (failed) {
     return (
-      <div className="flex h-full min-h-40 flex-col items-center justify-center gap-3 bg-surface-raised p-4 text-muted">
-        <div className="flex size-11 items-center justify-center rounded-2xl border border-border bg-background/60">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="size-5"
-            aria-hidden="true"
-          >
-            <rect x="3" y="3" width="18" height="18" rx="3" />
-            <path d="m3 16 5-5 4 4 3-3 6 6" />
-            <path d="m14 9 2 2" />
-          </svg>
-        </div>
+      <div className="flex h-full min-h-32 flex-col items-center justify-center gap-2 bg-surface-raised p-4 text-muted">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="size-7 opacity-60"
+          aria-hidden="true"
+        >
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <path d="m3 16 5-5 4 4 3-3 6 6" />
+        </svg>
         <span className="text-center text-xs">Image unavailable</span>
       </div>
     );
@@ -125,30 +144,6 @@ function GalleryImage({
       className={className}
       onError={() => setFailed(true)}
     />
-  );
-}
-
-function ImagePlaceholder() {
-  return (
-    <div className="flex aspect-square flex-col items-center justify-center gap-3 bg-surface-raised p-4 text-muted">
-      <div className="flex size-11 items-center justify-center rounded-2xl border border-border bg-background/60">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="size-5"
-          aria-hidden="true"
-        >
-          <rect x="3" y="3" width="18" height="18" rx="3" />
-          <circle cx="8.5" cy="8.5" r="1.5" />
-          <path d="m21 15-5-5L5 21" />
-        </svg>
-      </div>
-      <span className="text-center text-xs">No preview available</span>
-    </div>
   );
 }
 
@@ -176,8 +171,11 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setSelectedItem(null);
-        setPendingDelete(null);
+        if (pendingDelete) {
+          setPendingDelete(null);
+        } else {
+          setSelectedItem(null);
+        }
       }
     }
 
@@ -367,11 +365,11 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
         </div>
       )}
 
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
+      <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
         {galleryItems.map((item) => (
           <li key={item.id} className="min-w-0">
-            <div className="group relative overflow-hidden rounded-2xl border border-border/70 bg-surface shadow-sm transition duration-300 hover:-translate-y-1 hover:border-primary/40 hover:shadow-xl hover:shadow-primary/5">
-              <div className="relative aspect-square overflow-hidden bg-surface-raised">
+            <div className="group relative">
+              <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-surface-raised sm:aspect-square sm:rounded-2xl sm:border sm:border-border/70 sm:shadow-sm sm:transition sm:duration-300 sm:group-hover:-translate-y-1 sm:group-hover:border-primary/40 sm:group-hover:shadow-xl sm:group-hover:shadow-primary/5">
                 {item.imageUrl ? (
                   <button
                     type="button"
@@ -384,7 +382,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                   >
                     <GalleryImage
                       src={item.imageUrl}
-                      className="object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+                      className="object-cover transition-transform duration-500 ease-out sm:group-hover:scale-[1.04]"
                     />
                   </button>
                 ) : (
@@ -393,7 +391,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
 
                 <div
                   ref={openMenuId === item.id ? menuRef : null}
-                  className="absolute right-2 top-2 z-10"
+                  className="absolute right-1.5 top-1.5 z-10 sm:right-2 sm:top-2"
                 >
                   <button
                     type="button"
@@ -405,7 +403,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                     aria-label="Image options"
                     aria-haspopup="menu"
                     aria-expanded={openMenuId === item.id}
-                    className="flex size-9 items-center justify-center rounded-full border border-white/20 bg-black/55 text-white shadow-lg backdrop-blur-md transition hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    className="flex size-8 items-center justify-center rounded-md bg-black/35 text-white shadow-sm backdrop-blur-md transition hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:size-9"
                   >
                     <MoreIcon />
                   </button>
@@ -413,19 +411,19 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                   {openMenuId === item.id && (
                     <div
                       role="menu"
-                      className="absolute right-0 top-11 z-20 w-48 overflow-hidden rounded-xl border border-border bg-surface p-1.5 shadow-2xl shadow-black/20 animate-in fade-in zoom-in-95 duration-150"
+                      className="absolute right-0 top-9 z-20 w-44 overflow-hidden rounded-lg border border-border bg-surface p-1 shadow-xl shadow-black/15 animate-in fade-in zoom-in-95 duration-150 sm:top-10"
                     >
                       <button
                         type="button"
                         role="menuitem"
                         disabled={downloadingId === item.id}
                         onClick={() => handleDownload(item)}
-                        className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-foreground transition hover:bg-surface-raised disabled:cursor-wait disabled:opacity-60"
+                        className="flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-xs font-medium text-foreground transition hover:bg-surface-raised disabled:cursor-wait disabled:opacity-60"
                       >
                         <DownloadIcon />
                         {downloadingId === item.id
                           ? "Downloading..."
-                          : "Download image"}
+                          : "Download"}
                       </button>
 
                       <div className="my-1 h-px bg-border/70" />
@@ -437,10 +435,10 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                           setOpenMenuId(null);
                           setPendingDelete(item);
                         }}
-                        className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
+                        className="flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-xs font-medium text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
                       >
                         <TrashIcon />
-                        Delete image
+                        Delete
                       </button>
                     </div>
                   )}
@@ -461,7 +459,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
 
       {selectedItem && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-3 backdrop-blur-md sm:p-6"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-background/75 p-2 backdrop-blur-xl sm:p-5"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
               setSelectedItem(null);
@@ -473,25 +471,28 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
             role="dialog"
             aria-modal="true"
             aria-label="Image preview"
-            className="relative flex max-h-[94dvh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#111113] shadow-2xl shadow-black/50 sm:rounded-3xl"
+            className="relative flex h-[min(92dvh,900px)] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-border/80 bg-surface shadow-2xl shadow-black/25 sm:h-[min(90dvh,860px)] sm:rounded-2xl"
           >
-            <div className="flex min-h-14 shrink-0 items-center justify-between border-b border-white/10 px-4 sm:min-h-16 sm:px-6">
-              <span className="text-sm font-medium text-white/80">
-                Image preview
-              </span>
+            <div className="flex h-12 shrink-0 items-center justify-between border-b border-border/70 px-3.5 sm:h-14 sm:px-5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="size-1.5 shrink-0 rounded-full bg-primary" />
+                <span className="text-sm font-medium text-foreground">
+                  Image preview
+                </span>
+              </div>
 
               <button
                 type="button"
                 onClick={() => setSelectedItem(null)}
                 aria-label="Close image preview"
-                className="flex size-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white transition hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted transition hover:bg-surface-raised hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <CloseIcon />
               </button>
             </div>
 
-            <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2 sm:p-5">
-              <div className="relative h-[min(78dvh,850px)] w-full">
+            <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-background/25 p-2 sm:p-5">
+              <div className="relative h-full w-full">
                 <GalleryImage
                   src={selectedItem.imageUrl}
                   alt="Full-size saved generated image"
@@ -499,20 +500,51 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                 />
               </div>
             </div>
+
+            <div className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-t border-border/70 px-3.5 sm:min-h-16 sm:px-5">
+              <span className="hidden text-xs text-muted sm:block">
+                Full-size preview
+              </span>
+
+              <div className="ml-auto flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={downloadingId === selectedItem.id}
+                  onClick={() => handleDownload(selectedItem)}
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-border px-3 text-xs font-medium text-foreground transition hover:bg-surface-raised disabled:cursor-wait disabled:opacity-60"
+                >
+                  <DownloadIcon />
+                  <span>
+                    {downloadingId === selectedItem.id
+                      ? "Downloading..."
+                      : "Download"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPendingDelete(selectedItem)}
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-lg px-3 text-xs font-medium text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
+                >
+                  <TrashIcon />
+                  Delete
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
 
       {pendingDelete && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-background/65 p-4 backdrop-blur-md">
           <div
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="delete-image-title"
             aria-describedby="delete-image-description"
-            className="w-full max-w-sm rounded-2xl border border-border bg-surface p-5 shadow-2xl shadow-black/25 sm:p-6"
+            className="w-full max-w-sm rounded-xl border border-border bg-surface p-5 shadow-2xl shadow-black/20 sm:rounded-2xl sm:p-6"
           >
-            <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-red-500/10 text-red-600 dark:text-red-400">
+            <div className="mb-4 flex size-10 items-center justify-center rounded-lg bg-red-500/10 text-red-600 dark:text-red-400">
               <TrashIcon />
             </div>
 
@@ -536,7 +568,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                 type="button"
                 disabled={deleting}
                 onClick={() => setPendingDelete(null)}
-                className="inline-flex min-h-10 items-center justify-center rounded-full border border-border px-4 text-sm font-medium text-foreground transition hover:bg-surface-raised disabled:opacity-50"
+                className="inline-flex min-h-10 items-center justify-center rounded-lg border border-border px-4 text-sm font-medium text-foreground transition hover:bg-surface-raised disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -545,7 +577,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                 type="button"
                 disabled={deleting}
                 onClick={handleDelete}
-                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full bg-red-600 px-4 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-wait disabled:opacity-60"
+                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-wait disabled:opacity-60"
               >
                 {deleting ? "Deleting..." : "Delete image"}
               </button>
