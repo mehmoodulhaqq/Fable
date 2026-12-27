@@ -1,6 +1,8 @@
 
 import { createClient } from "@/lib/supabase/server";
 import {
+  deleteGalleryObject,
+  downloadGalleryObject,
   generateSignedUrl,
   generateSignedUrls,
   getGalleryObjectPath,
@@ -10,6 +12,25 @@ export interface GalleryItem {
   id: string;
   imageUrl: string;
   createdAt: string;
+}
+
+export interface GalleryItemDownload {
+  buffer: Buffer;
+  contentType: string;
+  extension: string;
+}
+
+function getOwnedGalleryPath(
+  imageUrl: string,
+  userId: string,
+): string {
+  const path = getGalleryObjectPath(imageUrl);
+
+  if (!path.startsWith(`${userId}/`)) {
+    throw new Error("Invalid Gallery image ownership.");
+  }
+
+  return path;
 }
 
 export async function listGalleryItemsForUser(
@@ -32,11 +53,9 @@ export async function listGalleryItemsForUser(
   }
 
   const imagePaths = data.map((item) =>
-    getGalleryObjectPath(item.image_url),
+    getOwnedGalleryPath(item.image_url, userId),
   );
 
-  // Generate signed URLs in one Storage request instead of one
-  // request per image.
   const signedUrls = await generateSignedUrls(imagePaths);
 
   return data.map((item, index) => ({
@@ -84,7 +103,9 @@ export async function addGalleryItems(
 
   const supabase = await createClient();
 
-  const imagePaths = imageUrls.map(getGalleryObjectPath);
+  const imagePaths = imageUrls.map((imageUrl) =>
+    getOwnedGalleryPath(imageUrl, userId),
+  );
 
   const { data, error } = await supabase
     .from("gallery_items")
@@ -122,4 +143,87 @@ export async function addGalleryItem(
   }
 
   return item;
+}
+
+export async function deleteGalleryItem(
+  userId: string,
+  id: string,
+): Promise<boolean> {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("gallery_items")
+    .select("id, image_url")
+    .eq("id", id)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (error) {
+    throw error;
+  }
+
+  if (!data) {
+    return false;
+  }
+
+  const imagePath = getOwnedGalleryPath(data.image_url, userId);
+
+  // Remove the stored image before deleting its database record.
+  await deleteGalleryObject(imagePath);
+
+  const { error: deleteError } = await supabase
+    .from("gallery_items")
+    .delete()
+    .eq("id", id)
+    .eq("user_id", userId);
+
+  if (deleteError) {
+    throw deleteError;
+  }
+
+  return true;
+}
+
+export async function getGalleryItemDownload(
+  userId: string,
+  id: string,
+): Promise<GalleryItemDownload | null> {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("gallery_items")
+    .select("id, image_url")
+    .eq("id", id)
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (error) {
+    throw error;
+  }
+
+  if (!data) {
+    return null;
+  }
+
+  const imagePath = getOwnedGalleryPath(data.image_url, userId);
+  const image = await downloadGalleryObject(imagePath);
+
+  const extension = imagePath
+    .split("/")
+    .pop()
+    ?.split(".")
+    .pop()
+    ?.toLowerCase();
+
+  const supportedExtensions = ["png", "jpg", "jpeg", "webp"];
+
+  if (!extension || !supportedExtensions.includes(extension)) {
+    throw new Error("Unsupported Gallery image format.");
+  }
+
+  return {
+    buffer: image.buffer,
+    contentType: image.contentType,
+    extension: extension === "jpeg" ? "jpg" : extension,
+  };
 }

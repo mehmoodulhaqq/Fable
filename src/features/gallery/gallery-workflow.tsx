@@ -3,17 +3,97 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { EmptyState } from "@/components/feedback-states";
 import type { GalleryItem } from "@/server/services/gallery-service";
 
-function GalleryImage({ src }: { src: string }) {
+function MoreIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      className="size-5"
+      aria-hidden="true"
+    >
+      <circle cx="5" cy="12" r="1.7" />
+      <circle cx="12" cy="12" r="1.7" />
+      <circle cx="19" cy="12" r="1.7" />
+    </svg>
+  );
+}
+
+function CloseIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      className="size-5"
+      aria-hidden="true"
+    >
+      <path d="m18 6-12 12M6 6l12 12" />
+    </svg>
+  );
+}
+
+function DownloadIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="size-4"
+      aria-hidden="true"
+    >
+      <path d="M12 3v12m-5-5 5 5 5-5" />
+      <path d="M5 17v3h14v-3" />
+    </svg>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="size-4"
+      aria-hidden="true"
+    >
+      <path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6" />
+      <path d="M10 11v5m4-5v5" />
+    </svg>
+  );
+}
+
+function GalleryImage({
+  src,
+  alt = "Saved generated image",
+  className = "",
+}: {
+  src: string;
+  alt?: string;
+  className?: string;
+}) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (failed) {
     return (
-      <div className="flex aspect-square flex-col items-center justify-center gap-3 bg-surface-raised p-4 text-muted">
+      <div className="flex h-full min-h-40 flex-col items-center justify-center gap-3 bg-surface-raised p-4 text-muted">
         <div className="flex size-11 items-center justify-center rounded-2xl border border-border bg-background/60">
           <svg
             viewBox="0 0 24 24"
@@ -38,11 +118,11 @@ function GalleryImage({ src }: { src: string }) {
   return (
     <Image
       src={src}
-      alt="Saved generated image"
+      alt={alt}
       fill
       sizes="(min-width: 1536px) 300px, (min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
       unoptimized
-      className="object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+      className={className}
       onError={() => setFailed(true)}
     />
   );
@@ -73,7 +153,171 @@ function ImagePlaceholder() {
 }
 
 export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
-  if (items.length === 0) {
+  const router = useRouter();
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const [galleryItems, setGalleryItems] = useState(items);
+  const [selectedItem, setSelectedItem] = useState<GalleryItem | null>(null);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<GalleryItem | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setGalleryItems(items);
+  }, [items]);
+
+  useEffect(() => {
+    if (!selectedItem && !pendingDelete) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setSelectedItem(null);
+        setPendingDelete(null);
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [selectedItem, pendingDelete]);
+
+  useEffect(() => {
+    if (!openMenuId) return;
+
+    function handlePointerDown(event: PointerEvent) {
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(event.target as Node)
+      ) {
+        setOpenMenuId(null);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpenMenuId(null);
+      }
+    }
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openMenuId]);
+
+  async function handleDownload(item: GalleryItem) {
+    setOpenMenuId(null);
+    setError(null);
+    setDownloadingId(item.id);
+
+    try {
+      const response = await fetch("/api/images", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: "download-gallery",
+          id: item.id,
+        }),
+      });
+
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as
+          | { error?: string }
+          | null;
+
+        throw new Error(payload?.error || "Could not download this image.");
+      }
+
+      const blob = await response.blob();
+      const objectUrl = window.URL.createObjectURL(blob);
+      const disposition = response.headers.get("content-disposition") ?? "";
+      const filenameMatch = disposition.match(/filename="?([^";]+)"?/i);
+      const filename = filenameMatch?.[1] || `fable-image-${item.id}.jpg`;
+
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+
+      window.setTimeout(() => {
+        window.URL.revokeObjectURL(objectUrl);
+      }, 1000);
+    } catch (downloadError) {
+      setError(
+        downloadError instanceof Error
+          ? downloadError.message
+          : "Could not download this image.",
+      );
+    } finally {
+      setDownloadingId(null);
+    }
+  }
+
+  async function handleDelete() {
+    if (!pendingDelete || deleting) return;
+
+    setDeleting(true);
+    setError(null);
+
+    try {
+      const response = await fetch("/api/images", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: "delete-gallery",
+          id: pendingDelete.id,
+        }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as
+        | { error?: string }
+        | null;
+
+      if (!response.ok) {
+        throw new Error(payload?.error || "Could not delete this image.");
+      }
+
+      setGalleryItems((current) =>
+        current.filter((item) => item.id !== pendingDelete.id),
+      );
+
+      if (selectedItem?.id === pendingDelete.id) {
+        setSelectedItem(null);
+      }
+
+      setPendingDelete(null);
+      setOpenMenuId(null);
+      router.refresh();
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof Error
+          ? deleteError.message
+          : "Could not delete this image.",
+      );
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  if (galleryItems.length === 0) {
     return (
       <div className="mx-auto w-full max-w-2xl py-8 sm:py-12">
         <EmptyState
@@ -105,50 +349,210 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
   }
 
   return (
-    <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
-      {items.map((item) => (
-        <li key={item.id} className="min-w-0">
-          <Link
-            href={`/gallery/${item.id}`}
-            aria-label={`Open saved image ${item.id}`}
-            className="group relative block overflow-hidden rounded-2xl border border-border/70 bg-surface shadow-lg shadow-black/5 transition duration-300 hover:-translate-y-1 hover:border-primary/40 hover:shadow-xl hover:shadow-primary/5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+    <>
+      {error && (
+        <div
+          role="alert"
+          className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-red-500/20 bg-red-500/5 px-4 py-3 text-sm text-red-600 dark:text-red-400"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="shrink-0 rounded-md p-0.5 transition hover:bg-red-500/10"
+            aria-label="Dismiss error"
           >
-            <div className="relative aspect-square overflow-hidden bg-surface-raised">
-              {item.imageUrl ? (
-                <GalleryImage src={item.imageUrl} />
-              ) : (
-                <ImagePlaceholder />
-              )}
+            <CloseIcon />
+          </button>
+        </div>
+      )}
 
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-linear-to-t from-black/55 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-              />
-
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 flex translate-y-2 items-center justify-between gap-2 p-3 opacity-0 transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100">
-                <span className="truncate text-xs font-medium text-white">
-                  Saved image
-                </span>
-
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-white/20 bg-black/30 text-white backdrop-blur-md">
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="size-4"
-                    aria-hidden="true"
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
+        {galleryItems.map((item) => (
+          <li key={item.id} className="min-w-0">
+            <div className="group relative overflow-hidden rounded-2xl border border-border/70 bg-surface shadow-sm transition duration-300 hover:-translate-y-1 hover:border-primary/40 hover:shadow-xl hover:shadow-primary/5">
+              <div className="relative aspect-square overflow-hidden bg-surface-raised">
+                {item.imageUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenuId(null);
+                      setSelectedItem(item);
+                    }}
+                    aria-label="Preview saved image"
+                    className="absolute inset-0 z-0 block size-full cursor-zoom-in text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
                   >
-                    <path d="M7 17 17 7M7 7h10v10" />
-                  </svg>
-                </span>
+                    <GalleryImage
+                      src={item.imageUrl}
+                      className="object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+                    />
+                  </button>
+                ) : (
+                  <ImagePlaceholder />
+                )}
+
+                <div
+                  ref={openMenuId === item.id ? menuRef : null}
+                  className="absolute right-2 top-2 z-10"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenuId((current) =>
+                        current === item.id ? null : item.id,
+                      );
+                    }}
+                    aria-label="Image options"
+                    aria-haspopup="menu"
+                    aria-expanded={openMenuId === item.id}
+                    className="flex size-9 items-center justify-center rounded-full border border-white/20 bg-black/55 text-white shadow-lg backdrop-blur-md transition hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  >
+                    <MoreIcon />
+                  </button>
+
+                  {openMenuId === item.id && (
+                    <div
+                      role="menu"
+                      className="absolute right-0 top-11 z-20 w-48 overflow-hidden rounded-xl border border-border bg-surface p-1.5 shadow-2xl shadow-black/20 animate-in fade-in zoom-in-95 duration-150"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={downloadingId === item.id}
+                        onClick={() => handleDownload(item)}
+                        className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-foreground transition hover:bg-surface-raised disabled:cursor-wait disabled:opacity-60"
+                      >
+                        <DownloadIcon />
+                        {downloadingId === item.id
+                          ? "Downloading..."
+                          : "Download image"}
+                      </button>
+
+                      <div className="my-1 h-px bg-border/70" />
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenMenuId(null);
+                          setPendingDelete(item);
+                        }}
+                        className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
+                      >
+                        <TrashIcon />
+                        Delete image
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {downloadingId === item.id && (
+                  <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center bg-black/35 backdrop-blur-[1px]">
+                    <span className="rounded-full bg-black/65 px-3 py-1.5 text-xs font-medium text-white">
+                      Preparing download...
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
-          </Link>
-        </li>
-      ))}
-    </ul>
+          </li>
+        ))}
+      </ul>
+
+      {selectedItem && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-3 backdrop-blur-md sm:p-6"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setSelectedItem(null);
+            }
+          }}
+          role="presentation"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Image preview"
+            className="relative flex max-h-[94dvh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#111113] shadow-2xl shadow-black/50 sm:rounded-3xl"
+          >
+            <div className="flex min-h-14 shrink-0 items-center justify-between border-b border-white/10 px-4 sm:min-h-16 sm:px-6">
+              <span className="text-sm font-medium text-white/80">
+                Image preview
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setSelectedItem(null)}
+                aria-label="Close image preview"
+                className="flex size-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white transition hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                <CloseIcon />
+              </button>
+            </div>
+
+            <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2 sm:p-5">
+              <div className="relative h-[min(78dvh,850px)] w-full">
+                <GalleryImage
+                  src={selectedItem.imageUrl}
+                  alt="Full-size saved generated image"
+                  className="object-contain"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingDelete && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-image-title"
+            aria-describedby="delete-image-description"
+            className="w-full max-w-sm rounded-2xl border border-border bg-surface p-5 shadow-2xl shadow-black/25 sm:p-6"
+          >
+            <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-red-500/10 text-red-600 dark:text-red-400">
+              <TrashIcon />
+            </div>
+
+            <h2
+              id="delete-image-title"
+              className="text-base font-semibold text-foreground"
+            >
+              Delete this image?
+            </h2>
+
+            <p
+              id="delete-image-description"
+              className="mt-2 text-sm leading-relaxed text-muted"
+            >
+              This image will be permanently removed from your Gallery. This
+              action cannot be undone.
+            </p>
+
+            <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setPendingDelete(null)}
+                className="inline-flex min-h-10 items-center justify-center rounded-full border border-border px-4 text-sm font-medium text-foreground transition hover:bg-surface-raised disabled:opacity-50"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleDelete}
+                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full bg-red-600 px-4 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-wait disabled:opacity-60"
+              >
+                {deleting ? "Deleting..." : "Delete image"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

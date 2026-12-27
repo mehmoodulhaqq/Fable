@@ -14,6 +14,8 @@ import {
 import {
   addGalleryItem,
   addGalleryItems,
+  deleteGalleryItem,
+  getGalleryItemDownload,
 } from "@/server/services/gallery-service";
 import {
   generateCharacterImages,
@@ -190,6 +192,62 @@ export async function POST(request: Request) {
         : {};
 
     const user = await requireUser();
+
+    // Delete an image from the user's Gallery.
+    if (payload.action === "delete-gallery") {
+      const id =
+        typeof payload.id === "string" ? payload.id.trim() : "";
+
+      if (!id) {
+        return NextResponse.json(
+          { error: "An image ID is required." },
+          { status: 400 },
+        );
+      }
+
+      const deleted = await deleteGalleryItem(user.id, id);
+
+      if (!deleted) {
+        return NextResponse.json(
+          { error: "Image not found in your Gallery." },
+          { status: 404 },
+        );
+      }
+
+      return NextResponse.json({ success: true });
+    }
+
+    // Download an image securely through the server.
+    if (payload.action === "download-gallery") {
+      const id =
+        typeof payload.id === "string" ? payload.id.trim() : "";
+
+      if (!id) {
+        return NextResponse.json(
+          { error: "An image ID is required." },
+          { status: 400 },
+        );
+      }
+
+      const image = await getGalleryItemDownload(user.id, id);
+
+      if (!image) {
+        return NextResponse.json(
+          { error: "Image not found in your Gallery." },
+          { status: 404 },
+        );
+      }
+
+      return new Response(new Uint8Array(image.buffer), {
+        status: 200,
+        headers: {
+          "Content-Type": image.contentType,
+          "Content-Disposition": `attachment; filename="fable-image-${id}.${image.extension}"`,
+          "Content-Length": String(image.buffer.length),
+          "Cache-Control": "private, no-store",
+        },
+      });
+    }
 
     // Dedicated Gallery image generation.
     if (payload.action === "generate-gallery") {

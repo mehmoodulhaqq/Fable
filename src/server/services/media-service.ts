@@ -18,6 +18,13 @@ const MIME_EXTENSIONS: Record<string, string> = {
   "image/webp": "webp",
 };
 
+const EXTENSION_MIME_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+};
+
 export class MediaError extends Error {
   readonly status: 400 | 413 | 415 | 503;
 
@@ -221,6 +228,60 @@ export async function generateSignedUrl(
   }
 
   return signedUrl;
+}
+
+/**
+ * Deletes an image object from the private Gallery bucket.
+ */
+export async function deleteGalleryObject(
+  path: string,
+): Promise<void> {
+  const normalizedPath = getGalleryObjectPath(path);
+  const supabase = await createClient();
+
+  const { error } = await supabase.storage
+    .from(GALLERY_BUCKET)
+    .remove([normalizedPath]);
+
+  if (error) {
+    console.error("Could not delete gallery image", error);
+    throw new MediaError("Could not delete the image from storage.", 503);
+  }
+}
+
+/**
+ * Downloads an image object from the private Gallery bucket.
+ */
+export async function downloadGalleryObject(
+  path: string,
+): Promise<{ buffer: Buffer; contentType: string }> {
+  const normalizedPath = getGalleryObjectPath(path);
+  const supabase = await createClient();
+
+  const { data, error } = await supabase.storage
+    .from(GALLERY_BUCKET)
+    .download(normalizedPath);
+
+  if (error || !data) {
+    console.error("Could not download gallery image", error);
+    throw new MediaError("Could not download the image.", 503);
+  }
+
+  const buffer = Buffer.from(await data.arrayBuffer());
+
+  const extension = normalizedPath
+    .split("/")
+    .pop()
+    ?.split(".")
+    .pop()
+    ?.toLowerCase();
+
+  const contentType =
+    data.type ||
+    (extension ? EXTENSION_MIME_TYPES[extension] : undefined) ||
+    "application/octet-stream";
+
+  return { buffer, contentType };
 }
 
 export async function uploadCharacterImage(
