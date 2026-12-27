@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import { EmptyState } from "@/components/feedback-states";
 import type { GalleryItem } from "@/server/services/gallery-service";
 
-const DELETE_REQUEST_TIMEOUT_MS = 20_000;
+const DELETE_REQUEST_TIMEOUT_MS = 35_000;
 
 function MoreIcon() {
   return (

@@ -8,6 +8,8 @@ import {
   getGalleryObjectPath,
 } from "@/server/services/media-service";
 
+const GALLERY_DATABASE_TIMEOUT_MS = 8_000;
+
 export interface GalleryItem {
   id: string;
   imageUrl: string;
@@ -149,7 +151,9 @@ export async function deleteGalleryItem(
   userId: string,
   id: string,
 ): Promise<boolean> {
-  const supabase = await createClient();
+  const supabase = await createClient({
+    requestTimeoutMs: GALLERY_DATABASE_TIMEOUT_MS,
+  });
 
   const { data, error } = await supabase
     .from("gallery_items")
@@ -168,17 +172,36 @@ export async function deleteGalleryItem(
 
   const imagePath = getOwnedGalleryPath(data.image_url, userId);
 
-  // Remove the stored image before deleting its database record.
-  await deleteGalleryObject(imagePath);
-
-  const { error: deleteError } = await supabase
+  // Delete the database record first so a failed Storage cleanup
+  // cannot leave a broken image entry in the Gallery.
+  const { data: deletedItem, error: deleteError } = await supabase
     .from("gallery_items")
     .delete()
     .eq("id", id)
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .select("id")
+    .maybeSingle();
 
   if (deleteError) {
     throw deleteError;
+  }
+
+  if (!deletedItem) {
+    return false;
+  }
+
+  // Storage cleanup is best-effort. The Gallery record is already gone.
+  try {
+    await deleteGalleryObject(imagePath);
+  } catch (cleanupError) {
+    console.error(
+      "Gallery image was removed from the database, but Storage cleanup failed.",
+      {
+        userId,
+        galleryItemId: id,
+        error: cleanupError,
+      },
+    );
   }
 
   return true;
