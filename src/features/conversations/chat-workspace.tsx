@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useRouter } from "next/navigation";
@@ -782,15 +781,12 @@ export function ChatWorkspace({
   }
 
   /**
-   * Generate an image independently of /api/chat.
+   * Generate an image using the original /imagine command.
    *
-   * The API saves the original /imagine command as a user message,
-   * then saves the generated image marker as an assistant message.
+   * The backend loads the conversation and character details, asks Gemini
+   * to create the visual prompt, and sends that prompt to the image provider.
    */
-  async function generateChatImage(
-    prompt: string,
-    originalCommand: string,
-  ) {
+  async function generateChatImage(originalCommand: string) {
     if (mode !== "auth") {
       setError(
         "Sign in to generate images and save them to your Gallery.",
@@ -805,37 +801,6 @@ export function ChatWorkspace({
       return;
     }
 
-    const conversationContext = messages
-      .filter(
-        (message) =>
-          message.kind !== "image" &&
-          !message.content.startsWith(CHAT_IMAGE_MARKER) &&
-          message.content.trim(),
-      )
-      .slice(-12)
-      .map((message) => {
-        const speaker =
-          message.role === "user" ? "User" : characterName;
-
-        return `${speaker}: ${message.content.trim()}`;
-      })
-      .join("\n");
-
-    const contextParts = [
-      `Character: ${characterName}.`,
-      characterTagline
-        ? `Character description: ${characterTagline}.`
-        : "",
-      conversationContext
-        ? `Recent conversation:\n${conversationContext}`
-        : "",
-      prompt.trim()
-        ? `Additional image direction: ${prompt.trim()}`
-        : "Create a landscape image depicting the current scene of this conversation. Use the recent conversation to determine the scene, characters, setting, mood, and actions. Do not include written text in the image.",
-    ].filter(Boolean);
-
-    const finalPrompt = contextParts.join("\n\n").slice(0, 1800);
-
     setSendingState(true);
     setGeneratingImage(true);
     setError(null);
@@ -849,10 +814,8 @@ export function ChatWorkspace({
         },
         body: JSON.stringify({
           action: "generate-chat",
-          prompt: finalPrompt,
           userMessage: originalCommand,
           conversationId: conversation.id,
-          characterId,
         }),
       });
 
@@ -939,7 +902,7 @@ export function ChatWorkspace({
             ? savedMessage.createdAt
             : new Date().toISOString(),
         kind: "image",
-        prompt: marker?.prompt ?? finalPrompt,
+        prompt: marker?.prompt ?? "",
         imagePath:
           typeof savedMessage.imagePath === "string"
             ? savedMessage.imagePath
@@ -1004,9 +967,7 @@ export function ChatWorkspace({
     );
 
     if (imageCommand) {
-      const prompt = imageCommand[1]?.trim() ?? "";
-
-      void generateChatImage(prompt, trimmedDraft);
+      void generateChatImage(trimmedDraft);
       return;
     }
 
@@ -1582,7 +1543,7 @@ export function ChatWorkspace({
           </form>
 
           <p className="mt-2 text-center text-[10px] text-muted/70">
-            Use <span className="font-medium">/imagine</span> followed by a
+            Use <span className="font-medium">/imagine</span> with an optional
             prompt to generate a landscape image.
           </p>
         </div>
