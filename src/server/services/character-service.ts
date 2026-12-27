@@ -39,6 +39,15 @@ export interface CharacterProfile {
   createdAt: string;
 }
 
+export interface RelatedCharacter {
+  id: string;
+  name: string;
+  tagline: string;
+  avatarUrl: string | null;
+  chatCount: number;
+  creatorName: string;
+}
+
 /**
  * Minimal character data required by the chat route.
  * Avoids loading profile categories, greetings and creator details
@@ -342,6 +351,103 @@ export async function getCharacterProfile(
     ),
     createdAt: character.created_at,
   };
+}
+
+/**
+ * Loads public characters sharing at least one category with the current
+ * character. The current character is excluded from the results.
+ */
+export async function getRelatedCharacters(
+  characterId: string,
+  categoryIds: string[],
+): Promise<RelatedCharacter[]> {
+  if (!isSupabaseConfigured() || categoryIds.length === 0) {
+    return [];
+  }
+
+  try {
+    const supabase = await createClient();
+
+    const uniqueCategoryIds = [...new Set(categoryIds)];
+
+    const { data: categoryLinks, error: categoryError } = await supabase
+      .from("character_categories")
+      .select("character_id")
+      .in("category_id", uniqueCategoryIds)
+      .neq("character_id", characterId);
+
+    if (categoryError) {
+      throw categoryError;
+    }
+
+    const relatedIds = [
+      ...new Set((categoryLinks ?? []).map((link) => link.character_id)),
+    ];
+
+    if (relatedIds.length === 0) {
+      return [];
+    }
+
+    const { data: characters, error: charactersError } = await supabase
+      .from("characters")
+      .select(
+        "id, name, tagline, avatar_url, chat_count, creator_id, created_at",
+      )
+      .in("id", relatedIds)
+      .eq("visibility", "public")
+      .order("chat_count", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(8);
+
+    if (charactersError) {
+      throw charactersError;
+    }
+
+    if (!characters?.length) {
+      return [];
+    }
+
+    const creatorIds = [
+      ...new Set(
+        characters
+          .map((character) => character.creator_id)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+
+    const { data: creators, error: creatorsError } =
+      creatorIds.length > 0
+        ? await supabase
+            .from("profiles_public")
+            .select("id, display_name")
+            .in("id", creatorIds)
+        : { data: [], error: null };
+
+    if (creatorsError) {
+      throw creatorsError;
+    }
+
+    const creatorNames = new Map(
+      (creators ?? []).map((creator) => [
+        creator.id,
+        creator.display_name,
+      ]),
+    );
+
+    return characters.map((character) => ({
+      id: character.id,
+      name: character.name,
+      tagline: character.tagline,
+      avatarUrl: character.avatar_url,
+      chatCount: character.chat_count,
+      creatorName: character.creator_id
+        ? creatorNames.get(character.creator_id) ?? "Fable"
+        : "Fable",
+    }));
+  } catch (error) {
+    console.error("Could not load related characters", error);
+    return [];
+  }
 }
 
 /**
