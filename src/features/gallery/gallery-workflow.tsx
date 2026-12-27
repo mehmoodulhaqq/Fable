@@ -172,6 +172,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
   const [imageDimensions, setImageDimensions] = useState<
     Record<string, ImageDimensions>
   >({});
+  const [imageReady, setImageReady] = useState<Record<string, boolean>>({});
   const [selectedItem, setSelectedItem] = useState<GalleryItem | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<GalleryItem | null>(null);
@@ -182,6 +183,59 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
   useEffect(() => {
     setGalleryItems(items);
   }, [items]);
+
+  // Preload images and detect their actual dimensions before showing cards.
+  // This prevents cards from initially using the wrong portrait aspect ratio.
+  useEffect(() => {
+    let cancelled = false;
+    const preloadedImages: HTMLImageElement[] = [];
+
+    for (const item of galleryItems) {
+      if (!item.imageUrl || imageReady[item.id]) continue;
+
+      const image = new window.Image();
+      preloadedImages.push(image);
+
+      image.onload = () => {
+        if (cancelled) return;
+
+        if (image.naturalWidth && image.naturalHeight) {
+          setImageDimensions((current) => ({
+            ...current,
+            [item.id]: {
+              width: image.naturalWidth,
+              height: image.naturalHeight,
+            },
+          }));
+        }
+
+        setImageReady((current) => ({
+          ...current,
+          [item.id]: true,
+        }));
+      };
+
+      image.onerror = () => {
+        if (cancelled) return;
+
+        setImageReady((current) => ({
+          ...current,
+          [item.id]: true,
+        }));
+      };
+
+      image.src = item.imageUrl;
+    }
+
+    return () => {
+      cancelled = true;
+
+      for (const image of preloadedImages) {
+        image.onload = null;
+        image.onerror = null;
+      }
+    };
+  }, [galleryItems, imageReady]);
 
   useEffect(() => {
     if (!selectedItem && !pendingDelete) return;
@@ -253,6 +307,11 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
         [itemId]: dimensions,
       };
     });
+
+    setImageReady((current) => ({
+      ...current,
+      [itemId]: true,
+    }));
   }
 
   async function handleDownload(item: GalleryItem) {
@@ -345,6 +404,12 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
         return next;
       });
 
+      setImageReady((current) => {
+        const next = { ...current };
+        delete next[deletedId];
+        return next;
+      });
+
       if (selectedItem?.id === deletedId) {
         setSelectedItem(null);
       }
@@ -396,8 +461,8 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
   }
 
   const selectedDimensions = selectedItem
-    ? imageDimensions[selectedItem.id] ?? { width: 768, height: 1024 }
-    : { width: 768, height: 1024 };
+    ? imageDimensions[selectedItem.id] ?? { width: 4, height: 3 }
+    : { width: 4, height: 3 };
 
   const selectedAspectRatio =
     selectedDimensions.width / selectedDimensions.height;
@@ -424,9 +489,11 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
       <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
         {galleryItems.map((item) => {
           const dimensions = imageDimensions[item.id] ?? {
-            width: 768,
-            height: 1024,
+            width: 4,
+            height: 3,
           };
+
+          const ready = imageReady[item.id];
 
           return (
             <li key={item.id} className="min-w-0">
@@ -438,23 +505,31 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                   }}
                 >
                   {item.imageUrl ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenMenuId(null);
-                        setSelectedItem(item);
-                      }}
-                      aria-label="Preview saved image"
-                      className="absolute inset-0 z-0 block size-full cursor-zoom-in text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
-                    >
-                      <GalleryImage
-                        src={item.imageUrl}
-                        onDimensions={(loadedDimensions) =>
-                          handleImageDimensions(item.id, loadedDimensions)
-                        }
-                        className="object-cover transition-transform duration-500 ease-out sm:group-hover:scale-[1.025]"
-                      />
-                    </button>
+                    <>
+                      {!ready && (
+                        <div className="absolute inset-0 animate-pulse bg-surface-raised" />
+                      )}
+
+                      {ready && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuId(null);
+                            setSelectedItem(item);
+                          }}
+                          aria-label="Preview saved image"
+                          className="absolute inset-0 z-0 block size-full cursor-zoom-in text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
+                        >
+                          <GalleryImage
+                            src={item.imageUrl}
+                            onDimensions={(loadedDimensions) =>
+                              handleImageDimensions(item.id, loadedDimensions)
+                            }
+                            className="object-cover transition-transform duration-500 ease-out sm:group-hover:scale-[1.025]"
+                          />
+                        </button>
+                      )}
+                    </>
                   ) : (
                     <ImagePlaceholder />
                   )}
@@ -528,62 +603,69 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
         })}
       </ul>
 
-     
-{selectedItem && (
-  <div
-    className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-2 backdrop-blur-sm sm:p-4"
-    onMouseDown={(event) => {
-      if (event.target === event.currentTarget) {
-        setSelectedItem(null);
-      }
-    }}
-    role="presentation"
-  >
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Image preview"
-      className="relative shrink-0 overflow-hidden rounded-md shadow-[0_12px_60px_rgba(0,0,0,0.35)]"
-      style={{
-        width: `min(94vw, calc(90dvh * ${selectedAspectRatio}))`,
-        aspectRatio: `${selectedDimensions.width} / ${selectedDimensions.height}`,
-        maxHeight: "90dvh",
-      }}
-    >
-      <GalleryImage
-        src={selectedItem.imageUrl}
-        alt="Full-size saved generated image"
-        onDimensions={(dimensions) =>
-          handleImageDimensions(selectedItem.id, dimensions)
-        }
-        className="object-contain"
-      />
-
-      <div className="absolute right-3 top-3 z-10 flex items-center gap-2">
-        <button
-          type="button"
-          disabled={downloadingId === selectedItem.id}
-          onClick={() => handleDownload(selectedItem)}
-          aria-label="Download image"
-          title="Download image"
-          className="flex size-10 items-center justify-center rounded-xl border border-white/20 bg-black/50 text-white shadow-lg backdrop-blur-xl transition hover:border-white/40 hover:bg-black/75 hover:scale-105 disabled:cursor-wait disabled:opacity-50"
+      {selectedItem && (
+        <div
+          className="fixed inset-0 z-[100] grid place-items-center overflow-hidden bg-black/70 p-3 backdrop-blur-[2px] sm:p-4"
+          style={{
+  minHeight: "100dvh",
+}}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setSelectedItem(null);
+            }
+          }}
+          role="presentation"
         >
-          <DownloadIcon />
-        </button>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Image preview"
+            className="relative isolate overflow-hidden rounded-md shadow-[0_12px_60px_rgba(0,0,0,0.35)]"
+            style={{
+              width: `min(96vw, calc((100dvh - 32px) * ${selectedAspectRatio}))`,
+              aspectRatio: `${selectedDimensions.width} / ${selectedDimensions.height}`,
+              maxWidth: "calc(100vw - 24px)",
+              maxHeight: "calc(100dvh - 24px)",
+            }}
+          >
+            {imageReady[selectedItem.id] ? (
+              <GalleryImage
+                src={selectedItem.imageUrl}
+                alt="Full-size saved generated image"
+                onDimensions={(dimensions) =>
+                  handleImageDimensions(selectedItem.id, dimensions)
+                }
+                className="object-contain"
+              />
+            ) : (
+              <div className="absolute inset-0 animate-pulse bg-surface-raised" />
+            )}
 
-        <button
-          type="button"
-          onClick={() => setSelectedItem(null)}
-          aria-label="Close image preview"
-          title="Close preview"
-          className="flex size-10 items-center justify-center rounded-xl border border-white/20 bg-black/50 text-white shadow-lg backdrop-blur-xl transition hover:border-white/40 hover:bg-black/75 hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        >
-          <CloseIcon />
-        </button>
-      </div>
-    </div>
-  </div>
-)}
+            <div className="absolute right-3 top-3 z-10 flex items-center gap-2">
+              <button
+                type="button"
+                disabled={downloadingId === selectedItem.id}
+                onClick={() => handleDownload(selectedItem)}
+                aria-label="Download image"
+                title="Download image"
+                className="flex size-10 items-center justify-center rounded-xl border border-white/20 bg-black/50 text-white shadow-lg backdrop-blur-xl transition hover:border-white/40 hover:bg-black/75 hover:scale-105 disabled:cursor-wait disabled:opacity-50"
+              >
+                <DownloadIcon />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSelectedItem(null)}
+                aria-label="Close image preview"
+                title="Close preview"
+                className="flex size-10 items-center justify-center rounded-xl border border-white/20 bg-black/50 text-white shadow-lg backdrop-blur-xl transition hover:border-white/40 hover:bg-black/75 hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <CloseIcon />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {pendingDelete && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-background/65 p-4 backdrop-blur-md">
