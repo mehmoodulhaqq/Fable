@@ -1,3 +1,4 @@
+
 import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 
@@ -12,7 +13,7 @@ export class AuthorizationError extends Error {
 }
 
 export async function getCurrentUser(): Promise<User | null> {
-  const supabase = await createClient();
+  const supabase = await createClient({ requestTimeoutMs: 8_000 });
   const { data, error } = await supabase.auth.getUser();
 
   if (error) {
