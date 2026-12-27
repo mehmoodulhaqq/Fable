@@ -32,7 +32,7 @@ function GallerySkeleton() {
           {Array.from({ length: 10 }).map((_, index) => (
             <div
               key={index}
-              className="aspect-square animate-pulse rounded-2xl border border-border/70 bg-surface-raised"
+              className="aspect-[4/5] animate-pulse rounded-2xl border border-border/70 bg-surface-raised"
             />
           ))}
         </div>

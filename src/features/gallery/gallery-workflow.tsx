@@ -1,4 +1,3 @@
-
 "use client";
 
 import Image from "next/image";
@@ -9,17 +8,12 @@ import { useRouter } from "next/navigation";
 import { EmptyState } from "@/components/feedback-states";
 import type { GalleryItem } from "@/server/services/gallery-service";
 
-type ImageDimensions = {
-  width: number;
-  height: number;
-};
-
 function MoreIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
       fill="currentColor"
-      className="size-[18px]"
+      className="size-4"
       aria-hidden="true"
     >
       <circle cx="5" cy="12" r="1.7" />
@@ -83,7 +77,7 @@ function TrashIcon() {
 
 function ImagePlaceholder() {
   return (
-    <div className="flex h-full min-h-32 flex-col items-center justify-center gap-2 bg-surface-raised p-4 text-muted">
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-surface-raised p-4 text-muted">
       <svg
         viewBox="0 0 24 24"
         fill="none"
@@ -107,60 +101,45 @@ function GalleryImage({
   src,
   alt = "Saved generated image",
   className = "",
-  onDimensions,
+  onLoad,
 }: {
   src: string;
   alt?: string;
   className?: string;
-  onDimensions?: (dimensions: ImageDimensions) => void;
+  onLoad?: () => void;
 }) {
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     setFailed(false);
+    setLoaded(false);
   }, [src]);
 
   if (failed) {
-    return (
-      <div className="flex h-full min-h-32 flex-col items-center justify-center gap-2 bg-surface-raised p-4 text-muted">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="size-7 opacity-60"
-          aria-hidden="true"
-        >
-          <rect x="3" y="3" width="18" height="18" rx="2" />
-          <path d="m3 16 5-5 4 4 3-3 6 6" />
-        </svg>
-        <span className="text-center text-xs">Image unavailable</span>
-      </div>
-    );
+    return <ImagePlaceholder />;
   }
 
   return (
-    <Image
-      src={src}
-      alt={alt}
-      fill
-      sizes="(min-width: 1536px) 300px, (min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
-      unoptimized
-      className={className}
-      onLoad={(event) => {
-        const image = event.currentTarget;
+    <>
+      {!loaded && (
+        <div className="absolute inset-0 animate-pulse bg-surface-raised" />
+      )}
 
-        if (image.naturalWidth && image.naturalHeight) {
-          onDimensions?.({
-            width: image.naturalWidth,
-            height: image.naturalHeight,
-          });
-        }
-      }}
-      onError={() => setFailed(true)}
-    />
+      <Image
+        src={src}
+        alt={alt}
+        fill
+        sizes="(min-width: 1536px) 300px, (min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
+        unoptimized
+        className={className}
+        onLoad={() => {
+          setLoaded(true);
+          onLoad?.();
+        }}
+        onError={() => setFailed(true)}
+      />
+    </>
   );
 }
 
@@ -169,10 +148,6 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
   const menuRef = useRef<HTMLDivElement>(null);
 
   const [galleryItems, setGalleryItems] = useState(items);
-  const [imageDimensions, setImageDimensions] = useState<
-    Record<string, ImageDimensions>
-  >({});
-  const [imageReady, setImageReady] = useState<Record<string, boolean>>({});
   const [selectedItem, setSelectedItem] = useState<GalleryItem | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<GalleryItem | null>(null);
@@ -183,59 +158,6 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
   useEffect(() => {
     setGalleryItems(items);
   }, [items]);
-
-  // Preload images and detect their actual dimensions before showing cards.
-  // This prevents cards from initially using the wrong portrait aspect ratio.
-  useEffect(() => {
-    let cancelled = false;
-    const preloadedImages: HTMLImageElement[] = [];
-
-    for (const item of galleryItems) {
-      if (!item.imageUrl || imageReady[item.id]) continue;
-
-      const image = new window.Image();
-      preloadedImages.push(image);
-
-      image.onload = () => {
-        if (cancelled) return;
-
-        if (image.naturalWidth && image.naturalHeight) {
-          setImageDimensions((current) => ({
-            ...current,
-            [item.id]: {
-              width: image.naturalWidth,
-              height: image.naturalHeight,
-            },
-          }));
-        }
-
-        setImageReady((current) => ({
-          ...current,
-          [item.id]: true,
-        }));
-      };
-
-      image.onerror = () => {
-        if (cancelled) return;
-
-        setImageReady((current) => ({
-          ...current,
-          [item.id]: true,
-        }));
-      };
-
-      image.src = item.imageUrl;
-    }
-
-    return () => {
-      cancelled = true;
-
-      for (const image of preloadedImages) {
-        image.onload = null;
-        image.onerror = null;
-      }
-    };
-  }, [galleryItems, imageReady]);
 
   useEffect(() => {
     if (!selectedItem && !pendingDelete) return;
@@ -288,32 +210,6 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
     };
   }, [openMenuId]);
 
-  function handleImageDimensions(
-    itemId: string,
-    dimensions: ImageDimensions,
-  ) {
-    setImageDimensions((current) => {
-      const previous = current[itemId];
-
-      if (
-        previous?.width === dimensions.width &&
-        previous?.height === dimensions.height
-      ) {
-        return current;
-      }
-
-      return {
-        ...current,
-        [itemId]: dimensions,
-      };
-    });
-
-    setImageReady((current) => ({
-      ...current,
-      [itemId]: true,
-    }));
-  }
-
   async function handleDownload(item: GalleryItem) {
     setOpenMenuId(null);
     setError(null);
@@ -342,8 +238,14 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
       const blob = await response.blob();
       const objectUrl = window.URL.createObjectURL(blob);
       const disposition = response.headers.get("content-disposition") ?? "";
-      const filenameMatch = disposition.match(/filename="?([^";]+)"?/i);
-      const filename = filenameMatch?.[1] || `fable-image-${item.id}.jpg`;
+
+      const filenameMatch =
+        disposition.match(/filename\*=UTF-8''([^;]+)/i) ??
+        disposition.match(/filename="?([^";]+)"?/i);
+
+      const filename = filenameMatch?.[1]
+        ? decodeURIComponent(filenameMatch[1].replace(/^UTF-8''/i, ""))
+        : `fable-image-${item.id}.jpg`;
 
       const anchor = document.createElement("a");
       anchor.href = objectUrl;
@@ -398,18 +300,6 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
         current.filter((item) => item.id !== deletedId),
       );
 
-      setImageDimensions((current) => {
-        const next = { ...current };
-        delete next[deletedId];
-        return next;
-      });
-
-      setImageReady((current) => {
-        const next = { ...current };
-        delete next[deletedId];
-        return next;
-      });
-
       if (selectedItem?.id === deletedId) {
         setSelectedItem(null);
       }
@@ -423,7 +313,6 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
           ? deleteError.message
           : "Could not delete this image.",
       );
-      setPendingDelete(null);
     } finally {
       setDeleting(false);
     }
@@ -460,13 +349,6 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
     );
   }
 
-  const selectedDimensions = selectedItem
-    ? imageDimensions[selectedItem.id] ?? { width: 4, height: 3 }
-    : { width: 4, height: 3 };
-
-  const selectedAspectRatio =
-    selectedDimensions.width / selectedDimensions.height;
-
   return (
     <>
       {error && (
@@ -487,128 +369,106 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
       )}
 
       <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
-        {galleryItems.map((item) => {
-          const dimensions = imageDimensions[item.id] ?? {
-            width: 4,
-            height: 3,
-          };
-
-          const ready = imageReady[item.id];
-
-          return (
-            <li key={item.id} className="min-w-0">
-              <div className="group relative">
-                <div
-                  className="relative overflow-hidden rounded-lg bg-surface-raised sm:rounded-2xl sm:border sm:border-border/70 sm:shadow-sm sm:transition sm:duration-300 sm:group-hover:-translate-y-1 sm:group-hover:border-primary/40 sm:group-hover:shadow-xl sm:group-hover:shadow-primary/5"
-                  style={{
-                    aspectRatio: `${dimensions.width} / ${dimensions.height}`,
-                  }}
-                >
-                  {item.imageUrl ? (
-                    <>
-                      {!ready && (
-                        <div className="absolute inset-0 animate-pulse bg-surface-raised" />
-                      )}
-
-                      {ready && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenMenuId(null);
-                            setSelectedItem(item);
-                          }}
-                          aria-label="Preview saved image"
-                          className="absolute inset-0 z-0 block size-full cursor-zoom-in text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
-                        >
-                          <GalleryImage
-                            src={item.imageUrl}
-                            onDimensions={(loadedDimensions) =>
-                              handleImageDimensions(item.id, loadedDimensions)
-                            }
-                            className="object-cover transition-transform duration-500 ease-out sm:group-hover:scale-[1.025]"
-                          />
-                        </button>
-                      )}
-                    </>
-                  ) : (
-                    <ImagePlaceholder />
-                  )}
-
-                  <div
-                    ref={openMenuId === item.id ? menuRef : null}
-                    className="absolute right-1.5 top-1.5 z-10 sm:right-2 sm:top-2"
+        {galleryItems.map((item) => (
+          <li key={item.id} className="min-w-0">
+            <div className="group relative">
+              <div
+                className="relative aspect-[4/5] overflow-hidden rounded-lg bg-surface-raised sm:rounded-2xl sm:border sm:border-border/70 sm:shadow-sm sm:transition sm:duration-300 sm:group-hover:-translate-y-1 sm:group-hover:border-primary/40 sm:group-hover:shadow-xl sm:group-hover:shadow-primary/5"
+              >
+                {item.imageUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenuId(null);
+                      setSelectedItem(item);
+                    }}
+                    aria-label="Preview saved image"
+                    className="absolute inset-0 z-0 block size-full cursor-zoom-in text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenMenuId((current) =>
-                          current === item.id ? null : item.id,
-                        );
-                      }}
-                      aria-label="Image options"
-                      aria-haspopup="menu"
-                      aria-expanded={openMenuId === item.id}
-                      className="flex size-8 items-center justify-center rounded-md bg-black/35 text-white shadow-sm backdrop-blur-md transition hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:size-9"
+                    <GalleryImage
+                      src={item.imageUrl}
+                      className="object-cover transition-transform duration-500 ease-out sm:group-hover:scale-[1.025]"
+                    />
+                  </button>
+                ) : (
+                  <ImagePlaceholder />
+                )}
+
+                <div
+                  ref={openMenuId === item.id ? menuRef : null}
+                  className="absolute right-1.5 top-1.5 z-10 sm:right-2 sm:top-2"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenuId((current) =>
+                        current === item.id ? null : item.id,
+                      );
+                    }}
+                    aria-label="Image options"
+                    aria-haspopup="menu"
+                    aria-expanded={openMenuId === item.id}
+                    className="flex size-7 items-center justify-center rounded-md bg-black/40 text-white shadow-sm backdrop-blur-md transition hover:bg-black/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:size-8"
+                  >
+                    <MoreIcon />
+                  </button>
+
+                  {openMenuId === item.id && (
+                    <div
+                      role="menu"
+                      className="absolute right-0 top-8 z-20 w-max min-w-[116px] overflow-hidden rounded-lg border border-white/15 bg-surface/95 p-1 shadow-xl shadow-black/20 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 sm:top-9 sm:min-w-[128px]"
                     >
-                      <MoreIcon />
-                    </button>
-
-                    {openMenuId === item.id && (
-                      <div
-                        role="menu"
-                        className="absolute right-0 top-9 z-20 w-max min-w-[132px] overflow-hidden rounded-lg border border-white/15 bg-surface/90 p-1 shadow-xl shadow-black/20 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 sm:top-10"
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={downloadingId === item.id}
+                        onClick={() => handleDownload(item)}
+                        className="flex min-h-7 w-full items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-left text-[11px] font-medium text-foreground transition hover:bg-white/10 disabled:cursor-wait disabled:opacity-60 sm:min-h-8 sm:gap-2 sm:text-xs"
                       >
-                        <button
-                          type="button"
-                          role="menuitem"
-                          disabled={downloadingId === item.id}
-                          onClick={() => handleDownload(item)}
-                          className="inline-flex min-h-8 w-auto items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-left text-xs font-medium text-foreground transition hover:bg-white/10 disabled:cursor-wait disabled:opacity-60"
-                        >
-                          <DownloadIcon />
-                          {downloadingId === item.id
-                            ? "Downloading..."
-                            : "Download image"}
-                        </button>
+                        <DownloadIcon />
+                        {downloadingId === item.id
+                          ? "Downloading..."
+                          : "Download"}
+                      </button>
 
-                        <div className="my-1 h-px bg-border/50" />
+                      <div className="my-1 h-px bg-border/50" />
 
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setOpenMenuId(null);
-                            setPendingDelete(item);
-                          }}
-                          className="inline-flex min-h-8 w-auto items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-left text-xs font-medium text-red-500 transition hover:bg-red-500/10 dark:text-red-400"
-                        >
-                          <TrashIcon />
-                          Delete image
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {downloadingId === item.id && (
-                    <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center bg-black/35 backdrop-blur-[1px]">
-                      <span className="rounded-full bg-black/65 px-3 py-1.5 text-xs font-medium text-white">
-                        Preparing download...
-                      </span>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenMenuId(null);
+                          setPendingDelete(item);
+                        }}
+                        className="flex min-h-7 w-full items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-left text-[11px] font-medium text-red-500 transition hover:bg-red-500/10 dark:text-red-400 sm:min-h-8 sm:gap-2 sm:text-xs"
+                      >
+                        <TrashIcon />
+                        Delete
+                      </button>
                     </div>
                   )}
                 </div>
+
+                {downloadingId === item.id && (
+                  <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center bg-black/35 backdrop-blur-[1px]">
+                    <span className="rounded-full bg-black/65 px-3 py-1.5 text-xs font-medium text-white">
+                      Preparing download...
+                    </span>
+                  </div>
+                )}
               </div>
-            </li>
-          );
-        })}
+            </div>
+          </li>
+        ))}
       </ul>
 
       {selectedItem && (
         <div
-          className="fixed inset-0 z-[100] grid place-items-center overflow-hidden bg-black/70 p-3 backdrop-blur-[2px] sm:p-4"
+          className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-black/75 p-2 backdrop-blur-[2px] sm:p-4"
           style={{
-  minHeight: "100dvh",
-}}
+            height: "100dvh",
+            minHeight: "100svh",
+          }}
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
               setSelectedItem(null);
@@ -620,35 +480,26 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
             role="dialog"
             aria-modal="true"
             aria-label="Image preview"
-            className="relative isolate overflow-hidden rounded-md shadow-[0_12px_60px_rgba(0,0,0,0.35)]"
-            style={{
-              width: `min(96vw, calc((100dvh - 32px) * ${selectedAspectRatio}))`,
-              aspectRatio: `${selectedDimensions.width} / ${selectedDimensions.height}`,
-              maxWidth: "calc(100vw - 24px)",
-              maxHeight: "calc(100dvh - 24px)",
-            }}
+            className="relative inline-block max-h-[90dvh] max-w-[96vw]"
           >
-            {imageReady[selectedItem.id] ? (
-              <GalleryImage
-                src={selectedItem.imageUrl}
-                alt="Full-size saved generated image"
-                onDimensions={(dimensions) =>
-                  handleImageDimensions(selectedItem.id, dimensions)
-                }
-                className="object-contain"
-              />
-            ) : (
-              <div className="absolute inset-0 animate-pulse bg-surface-raised" />
-            )}
+            <Image
+              src={selectedItem.imageUrl}
+              alt="Full-size saved generated image"
+              width={1600}
+              height={1200}
+              unoptimized
+              priority
+              className="block h-auto w-auto max-h-[90dvh] max-w-[96vw] object-contain"
+            />
 
-            <div className="absolute right-3 top-3 z-10 flex items-center gap-2">
+            <div className="absolute right-2 top-2 z-10 flex items-center gap-2 sm:right-3 sm:top-3 sm:gap-2.5">
               <button
                 type="button"
                 disabled={downloadingId === selectedItem.id}
                 onClick={() => handleDownload(selectedItem)}
                 aria-label="Download image"
                 title="Download image"
-                className="flex size-10 items-center justify-center rounded-xl border border-white/20 bg-black/50 text-white shadow-lg backdrop-blur-xl transition hover:border-white/40 hover:bg-black/75 hover:scale-105 disabled:cursor-wait disabled:opacity-50"
+                className="flex size-9 items-center justify-center rounded-lg border border-white/25 bg-black/55 text-white shadow-lg backdrop-blur-md transition hover:bg-black/75 disabled:cursor-wait disabled:opacity-50 sm:size-10"
               >
                 <DownloadIcon />
               </button>
@@ -658,7 +509,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                 onClick={() => setSelectedItem(null)}
                 aria-label="Close image preview"
                 title="Close preview"
-                className="flex size-10 items-center justify-center rounded-xl border border-white/20 bg-black/50 text-white shadow-lg backdrop-blur-xl transition hover:border-white/40 hover:bg-black/75 hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="flex size-9 items-center justify-center rounded-lg border border-white/25 bg-black/55 text-white shadow-lg backdrop-blur-md transition hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:size-10"
               >
                 <CloseIcon />
               </button>
@@ -695,11 +546,20 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
               action cannot be undone.
             </p>
 
+            {error && (
+              <p className="mt-3 text-sm text-red-600 dark:text-red-400">
+                {error}
+              </p>
+            )}
+
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <button
                 type="button"
                 disabled={deleting}
-                onClick={() => setPendingDelete(null)}
+                onClick={() => {
+                  setPendingDelete(null);
+                  setError(null);
+                }}
                 className="inline-flex min-h-10 items-center justify-center rounded-lg border border-border px-4 text-sm font-medium text-foreground transition hover:bg-surface-raised disabled:opacity-50"
               >
                 Cancel
