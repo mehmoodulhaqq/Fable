@@ -49,6 +49,16 @@ interface StylePageProps {
   }>;
 }
 
+function normalizeStoredStyle(value: string | null): ChatStyle | undefined {
+  if (!value) {
+    return undefined;
+  }
+
+  return PRESETS.find(
+    (preset) => preset.name.toLowerCase() === value.toLowerCase(),
+  )?.name;
+}
+
 export default function StylePage({
   params,
   searchParams,
@@ -67,9 +77,16 @@ export default function StylePage({
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem(STORAGE_KEY);
+      const normalizedStyle = normalizeStoredStyle(stored);
 
-      if (PRESETS.some((preset) => preset.name === stored)) {
-        setSelected(stored as ChatStyle);
+      if (normalizedStyle) {
+        setSelected(normalizedStyle);
+
+        // Keep storage in the lowercase format expected by the chat API.
+        window.localStorage.setItem(
+          STORAGE_KEY,
+          normalizedStyle.toLowerCase(),
+        );
       }
     } catch {
       // Storage can be unavailable (private mode).
@@ -80,7 +97,7 @@ export default function StylePage({
     setSelected(style);
 
     try {
-      window.localStorage.setItem(STORAGE_KEY, style);
+      window.localStorage.setItem(STORAGE_KEY, style.toLowerCase());
     } catch {
       // Storage can be unavailable (private mode).
     }

@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useRouter } from "next/navigation";
@@ -49,7 +50,9 @@ function getSelectedChatStyle(): ChatStyle | undefined {
   }
 
   try {
-    const value = window.localStorage.getItem(CHAT_STYLE_KEY);
+    const value = window.localStorage
+      .getItem(CHAT_STYLE_KEY)
+      ?.toLowerCase();
 
     if (
       value === "warm" ||
@@ -992,7 +995,7 @@ export function ChatWorkspace({
                           className={cn(
                             "inline-flex size-9 items-center justify-center rounded-full transition hover:bg-surface hover:text-foreground",
                             ratings[message.id] === "dislike" &&
-                              "bg-danger/10 text-danger",
+                              "bg-primary/10 text-primary",
                           )}
                         >
                           <Icon name="dislike" className="size-4" />
