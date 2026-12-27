@@ -27,7 +27,7 @@ export async function listGalleryItemsForUser(
     throw error;
   }
 
-  if (!data || data.length === 0) {
+  if (!data?.length) {
     return [];
   }
 
@@ -35,11 +35,13 @@ export async function listGalleryItemsForUser(
     getGalleryObjectPath(item.image_url),
   );
 
+  // Generate signed URLs in one Storage request instead of one
+  // request per image.
   const signedUrls = await generateSignedUrls(imagePaths);
 
   return data.map((item, index) => ({
     id: item.id,
-    imageUrl: signedUrls[index],
+    imageUrl: signedUrls[index] ?? "",
     createdAt: item.created_at,
   }));
 }
@@ -104,7 +106,7 @@ export async function addGalleryItems(
 
   return data.map((item, index) => ({
     id: item.id,
-    imageUrl: signedUrls[index],
+    imageUrl: signedUrls[index] ?? "",
     createdAt: item.created_at,
   }));
 }

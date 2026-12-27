@@ -78,7 +78,27 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
       <div className="mx-auto w-full max-w-2xl py-8 sm:py-12">
         <EmptyState
           title="No saved images yet"
-          description="Generate an image with Imagine or save a character variation to see it here."
+          description="Create your first image or generate one in a conversation. Your saved images will appear here."
+          action={
+            <Link
+              href="/gallery/create"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/15 transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="size-4"
+                aria-hidden="true"
+              >
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              Create your first image
+            </Link>
+          }
         />
       </div>
     );
@@ -87,10 +107,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
   return (
     <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
       {items.map((item) => (
-        <li
-          key={item.id}
-          className="min-w-0"
-        >
+        <li key={item.id} className="min-w-0">
           <Link
             href={`/gallery/${item.id}`}
             aria-label={`Open saved image ${item.id}`}

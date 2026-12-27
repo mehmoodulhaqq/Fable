@@ -1,3 +1,4 @@
+
 import { NextResponse, after } from "next/server";
 import { cookies } from "next/headers";
 
@@ -44,8 +45,6 @@ const GUEST_COOKIE = "fable_guest_session";
 const MAX_HISTORY_TURNS = 40;
 const MAX_CONTEXT_MEMORIES = 4;
 
-// Image messages are stored as assistant messages, but must never be
-// included in the character's normal AI conversation context.
 const CHAT_IMAGE_MARKER = "fable-image:";
 
 interface IncomingMessage {
@@ -53,6 +52,7 @@ interface IncomingMessage {
   role: "user" | "assistant";
   content: string;
   createdAt: string;
+  type?: string;
 }
 
 interface SavedMemory {
@@ -72,11 +72,32 @@ interface RetryState {
 function isChatImageMessage(message: {
   role: "user" | "assistant";
   content: string;
+  type?: string;
 }): boolean {
-  return (
-    message.role === "assistant" &&
-    message.content.startsWith(CHAT_IMAGE_MARKER)
-  );
+  if (message.role !== "assistant") {
+    return false;
+  }
+
+  if (message.type === "image") {
+    return true;
+  }
+
+  if (message.content.startsWith(CHAT_IMAGE_MARKER)) {
+    return true;
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(message.content);
+
+    return (
+      !!parsed &&
+      typeof parsed === "object" &&
+      "type" in parsed &&
+      parsed.type === "fable-image"
+    );
+  } catch {
+    return false;
+  }
 }
 
 function errorResponse(error: unknown) {
@@ -136,6 +157,7 @@ function parseHistory(value: unknown): IncomingMessage[] {
           : "",
       createdAt:
         typeof item.createdAt === "string" ? item.createdAt : now,
+      type: typeof item.type === "string" ? item.type : undefined,
     }))
     .filter((item) => item.content.trim().length > 0)
     .slice(-MAX_HISTORY_TURNS);
@@ -147,14 +169,20 @@ function toConversation(messages: IncomingMessage[]): Conversation {
   return {
     id: crypto.randomUUID(),
     characterId: "",
-    messages,
+    messages: messages.map((message) => ({
+      ...message,
+      type: message.type,
+    })) as ConversationMessage[],
     startedAt: messages[0]?.createdAt ?? now,
     updatedAt: now,
   };
 }
-
 function toTurns(
-  messages: { role: "user" | "assistant"; content: string }[],
+  messages: {
+    role: "user" | "assistant";
+    content: string;
+    type?: string;
+  }[],
 ): ConversationTurn[] {
   return messages
     .filter((message) => !isChatImageMessage(message))
@@ -350,7 +378,6 @@ function prepareRetry(
     userIndex--;
   }
 
-  // An opening greeting has no preceding user message.
   if (userIndex < 0) {
     if (!greetingRequested || targetIndex !== 0) {
       return null;
@@ -443,8 +470,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // Authenticated users must never be treated as guests
-    // just because an old guest cookie exists.
     let stageStartedAt = timing.startStage();
     const user = await getCurrentUser().catch(() => null);
     timing.mark("authenticationMs", stageStartedAt);
@@ -563,6 +588,7 @@ export async function POST(request: Request) {
     let registeredConversation: Conversation | null = null;
     let conversationToReplace: Conversation | null = null;
     let retryState: RetryState | null = null;
+
     let guestConversationId =
       typeof conversationId === "string" &&
       conversationId.trim().length <= 100
@@ -629,6 +655,7 @@ export async function POST(request: Request) {
             role: item.role,
             content: item.content,
             createdAt: item.createdAt,
+            type: item.type,
           })),
           (retryMessageId as string).trim(),
           greetingRequested,
@@ -651,10 +678,10 @@ export async function POST(request: Request) {
             role: item.role,
             content: item.content,
             createdAt: item.createdAt,
+            type: item.type,
           })) ?? [];
       }
 
-      // Create/find the conversation before generating an opening greeting.
       if (
         greetingRequested &&
         !isRetry &&
@@ -674,13 +701,10 @@ export async function POST(request: Request) {
       }
     }
 
-    // toTurns excludes image-marker messages from the AI context.
     previousTurns = toTurns(previousMessages);
 
     timing.mark("conversationLoadMs", stageStartedAt);
 
-    // An opening greeting must only be generated for an empty conversation.
-    // This prevents duplicate greetings after refresh or reopening a chat.
     if (greetingRequested && !isRetry && previousMessages.length > 0) {
       const existingConversation = isGuest
         ? (() => {
@@ -706,8 +730,6 @@ export async function POST(request: Request) {
       promptDetailsPromise,
     ]);
 
-    // Keep persistent memories independent of keyword matching against
-    // the latest message. The context builder applies the final limit.
     const contextMemories = savedMemories.slice(-MAX_CONTEXT_MEMORIES);
 
     const definition =
@@ -749,8 +771,6 @@ export async function POST(request: Request) {
 
     timing.mark("promptBuildMs", stageStartedAt);
 
-    // Only normal user turns create a user message.
-    // Opening greetings are assistant-only messages.
     const userMessage: IncomingMessage | null = greetingRequested
       ? null
       : {
@@ -908,12 +928,10 @@ export async function POST(request: Request) {
         conversation: finalConversation,
       });
 
-      // Opening greetings do not have a user exchange to extract memories from.
       if (!userMessage) {
         return;
       }
 
-      // Keep automatic extraction outside the response path.
       after(async () => {
         try {
           const candidates = await extractMemoriesFromExchange({

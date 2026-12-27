@@ -31,6 +31,7 @@ export default async function GalleryItemPage({
           <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-primary">
             Your collection
           </p>
+
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
             Saved image
           </h1>
@@ -46,16 +47,59 @@ export default async function GalleryItemPage({
       </div>
 
       <section className="overflow-hidden rounded-3xl border border-border/70 bg-surface/80 p-2 shadow-2xl shadow-black/10 backdrop-blur-xl sm:p-4">
-        <div className="relative h-[80vh] min-h-80 max-h-[900px] overflow-hidden rounded-2xl bg-background">
+        <a
+          href={item.imageUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Open full-size image in a new tab"
+          className="group relative block h-[80vh] min-h-80 max-h-[900px] overflow-hidden rounded-2xl bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
           <Image
             src={item.imageUrl}
             alt="Saved generated image"
             fill
             sizes="(min-width: 1024px) 896px, (min-width: 640px) 90vw, 100vw"
-            className="object-contain"
+            className="object-contain transition-transform duration-300 group-hover:scale-[1.01]"
           />
-        </div>
+
+          <span className="pointer-events-none absolute bottom-4 right-4 rounded-full border border-white/10 bg-black/60 px-3 py-2 text-xs font-medium text-white opacity-0 backdrop-blur transition-opacity group-hover:opacity-100">
+            Open full-size image
+          </span>
+        </a>
       </section>
+
+      <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+        <a
+          href={item.imageUrl}
+          download={`fable-image-${item.id}.png`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-primary-contrast transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="size-4"
+          >
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <path d="m7 10 5 5 5-5" />
+            <path d="M12 15V3" />
+          </svg>
+          Download Image
+        </a>
+
+        <Link
+          href="/gallery"
+          className="inline-flex min-h-11 items-center justify-center rounded-full border border-border bg-surface px-6 text-sm font-semibold text-muted transition-colors hover:border-primary/40 hover:bg-surface-raised hover:text-foreground"
+        >
+          Back to Gallery
+        </Link>
+      </div>
     </main>
   );
 }

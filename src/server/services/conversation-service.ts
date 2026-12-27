@@ -1,4 +1,3 @@
-
 import { createClient } from "@/lib/supabase/server";
 import { generateSignedUrls } from "@/server/services/media-service";
 
@@ -65,25 +64,34 @@ interface StoredImageMessage {
 function parseStoredImageMessage(
   content: string,
 ): StoredImageMessage | null {
-  try {
-    const parsed: unknown = JSON.parse(content);
+  const marker = "fable-image:";
+  const hasMarker = content.startsWith(marker);
+  const rawContent = hasMarker
+    ? content.slice(marker.length)
+    : content;
 
-    if (
-      !parsed ||
-      typeof parsed !== "object" ||
-      !("type" in parsed) ||
-      !("imagePath" in parsed) ||
-      !("prompt" in parsed)
-    ) {
+  try {
+    const parsed: unknown = JSON.parse(rawContent);
+
+    if (!parsed || typeof parsed !== "object") {
       return null;
     }
 
     const value = parsed as Record<string, unknown>;
 
+    const imagePath =
+      typeof value.imagePath === "string"
+        ? value.imagePath
+        : typeof value.path === "string"
+          ? value.path
+          : "";
+
+    const isImageMessage =
+      value.type === IMAGE_MESSAGE_TYPE || hasMarker;
+
     if (
-      value.type !== IMAGE_MESSAGE_TYPE ||
-      typeof value.imagePath !== "string" ||
-      !value.imagePath.trim() ||
+      !isImageMessage ||
+      !imagePath.trim() ||
       typeof value.prompt !== "string"
     ) {
       return null;
@@ -91,7 +99,7 @@ function parseStoredImageMessage(
 
     return {
       type: IMAGE_MESSAGE_TYPE,
-      imagePath: value.imagePath,
+      imagePath,
       prompt: value.prompt,
     };
   } catch {

@@ -26,6 +26,13 @@ export interface GeneratedImage {
   mimeType: string;
 }
 
+export type GalleryImageOrientation = "portrait" | "landscape";
+
+interface ImageDimensions {
+  width: number;
+  height: number;
+}
+
 interface CloudflareImageResponse {
   result?: {
     image?: string;
@@ -59,6 +66,25 @@ function buildChatImagePrompt(description: string): string {
   return description.trim().slice(0, MAX_CHAT_PROMPT_LENGTH);
 }
 
+/**
+ * Builds a prompt for an image created directly from the Gallery.
+ */
+function buildGalleryImagePrompt(
+  description: string,
+  orientation: GalleryImageOrientation,
+): string {
+  const composition =
+    orientation === "portrait"
+      ? "Portrait orientation, vertical composition, 3:4 aspect ratio. Keep the main subject well-framed with suitable space above and below."
+      : "Landscape orientation, horizontal composition, 4:3 aspect ratio. Use a wide cinematic composition with suitable space on both sides.";
+
+  return [
+    description.trim().slice(0, MAX_CHAT_PROMPT_LENGTH),
+    composition,
+    "High quality, visually rich, carefully composed, no text, no watermark.",
+  ].join(" ");
+}
+
 function getCloudflareErrorMessage(payload: CloudflareImageResponse): string {
   return (
     payload.errors
@@ -73,6 +99,7 @@ function getCloudflareErrorMessage(payload: CloudflareImageResponse): string {
 async function generateOne(
   prompt: string,
   config: NonNullable<ReturnType<typeof getCloudflareImageConfig>>,
+  dimensions?: ImageDimensions,
 ): Promise<GeneratedImage> {
   const endpoint =
     `${CLOUDFLARE_AI_ENDPOINT}/` +
@@ -90,6 +117,7 @@ async function generateOne(
       body: JSON.stringify({
         prompt,
         steps: 4,
+        ...(dimensions ?? {}),
       }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
@@ -184,6 +212,81 @@ export async function generateChatImage(
   }
 
   return generateOne(prompt, config);
+}
+
+/**
+ * Generates Gallery image variations.
+ * Portrait creates four variations; landscape creates two.
+ */
+export async function generateGalleryImages(
+  description: string,
+  orientation: GalleryImageOrientation,
+): Promise<GeneratedImage[]> {
+  const config = getCloudflareImageConfig();
+
+  if (!config) {
+    throw new ImageGenerationError(
+      "Image generation is not configured yet.",
+      503,
+    );
+  }
+
+  const cleanDescription = description.trim();
+
+  if (!cleanDescription) {
+    throw new ImageGenerationError(
+      "Please provide a description for the image.",
+    );
+  }
+
+  const prompt = buildGalleryImagePrompt(
+    cleanDescription,
+    orientation,
+  );
+
+  const dimensions: ImageDimensions =
+    orientation === "portrait"
+      ? { width: 768, height: 1024 }
+      : { width: 1024, height: 768 };
+
+  const requestedCount = orientation === "portrait" ? 4 : 2;
+
+  const images: GeneratedImage[] = [];
+  const errors: unknown[] = [];
+
+  // Generate sequentially to reduce Cloudflare rate-limit failures.
+  for (let index = 0; index < requestedCount; index += 1) {
+    try {
+      const image = await generateOne(
+        prompt,
+        config,
+        dimensions,
+      );
+
+      images.push(image);
+    } catch (error) {
+      errors.push(error);
+
+      console.error(
+        `Gallery image variation ${index + 1} failed`,
+        error,
+      );
+    }
+  }
+
+  if (images.length === 0) {
+    const firstError = errors[0];
+
+    if (firstError instanceof ImageGenerationError) {
+      throw firstError;
+    }
+
+    throw new ImageGenerationError(
+      "The image service failed to generate images. Please try again.",
+    );
+  }
+
+  return images;
 }
 
 /**

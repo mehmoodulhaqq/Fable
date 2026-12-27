@@ -80,39 +80,41 @@ function createId(prefix: string): string {
 function parseImageMarker(
   content: string,
 ): { prompt: string; imagePath: string } | null {
-  if (!content.startsWith(CHAT_IMAGE_MARKER)) {
-    return null;
-  }
+  const hasMarker = content.startsWith(CHAT_IMAGE_MARKER);
+  const rawContent = hasMarker
+    ? content.slice(CHAT_IMAGE_MARKER.length)
+    : content;
 
   try {
-    const value: unknown = JSON.parse(
-      content.slice(CHAT_IMAGE_MARKER.length),
-    );
+    const value: unknown = JSON.parse(rawContent);
 
     if (!value || typeof value !== "object") {
       return null;
     }
 
     const data = value as {
+      type?: unknown;
       prompt?: unknown;
       path?: unknown;
       imagePath?: unknown;
     };
 
     const imagePath =
-      typeof data.path === "string"
-        ? data.path
-        : typeof data.imagePath === "string"
-          ? data.imagePath
+      typeof data.imagePath === "string"
+        ? data.imagePath
+        : typeof data.path === "string"
+          ? data.path
           : "";
 
-    if (!imagePath) {
+    if (
+      !imagePath ||
+      (!hasMarker && data.type !== "fable-image")
+    ) {
       return null;
     }
 
     return {
-      prompt:
-        typeof data.prompt === "string" ? data.prompt : "",
+      prompt: typeof data.prompt === "string" ? data.prompt : "",
       imagePath,
     };
   } catch {
@@ -126,20 +128,33 @@ function toDisplayMessages(
     role: "user" | "assistant";
     content: string;
     createdAt: string;
+    type?: "text" | "image";
+    imagePath?: string;
+    imageUrl?: string;
+    prompt?: string;
   }>,
 ): DisplayMessage[] {
   return sourceMessages.map((message) => {
     const image = parseImageMarker(message.content);
 
-    if (!image) {
-      return message;
+    if (message.type === "image" || image) {
+      return {
+        id: message.id,
+        role: message.role,
+        content: image?.prompt ?? message.prompt ?? message.content,
+        createdAt: message.createdAt,
+        kind: "image",
+        prompt: message.prompt ?? image?.prompt ?? "",
+        imagePath: message.imagePath ?? image?.imagePath,
+        imageUrl: message.imageUrl,
+      };
     }
 
     return {
-      ...message,
-      kind: "image",
-      prompt: image.prompt,
-      imagePath: image.imagePath,
+      id: message.id,
+      role: message.role,
+      content: message.content,
+      createdAt: message.createdAt,
     };
   });
 }
@@ -306,7 +321,6 @@ export function ChatWorkspace({
 
     for (const message of unresolvedMessages) {
       const imagePath = message.imagePath!;
-
       const requestKey = `${conversation.id}:${imagePath}`;
 
       if (resolvingImagesRef.current.has(requestKey)) {
@@ -772,13 +786,6 @@ export function ChatWorkspace({
    * stores an image marker in the current conversation.
    */
   async function generateChatImage(prompt: string) {
-    const trimmedPrompt = prompt.trim();
-
-    if (!trimmedPrompt) {
-      setError("Add a prompt after /image.");
-      return;
-    }
-
     if (mode !== "auth") {
       setError(
         "Sign in to generate images and save them to your Gallery.",
@@ -793,6 +800,37 @@ export function ChatWorkspace({
       return;
     }
 
+    const conversationContext = messages
+      .filter(
+        (message) =>
+          message.kind !== "image" &&
+          !message.content.startsWith(CHAT_IMAGE_MARKER) &&
+          message.content.trim(),
+      )
+      .slice(-12)
+      .map((message) => {
+        const speaker =
+          message.role === "user" ? "User" : characterName;
+
+        return `${speaker}: ${message.content.trim()}`;
+      })
+      .join("\n");
+
+    const contextParts = [
+      `Character: ${characterName}.`,
+      characterTagline
+        ? `Character description: ${characterTagline}.`
+        : "",
+      conversationContext
+        ? `Recent conversation:\n${conversationContext}`
+        : "",
+      prompt.trim()
+        ? `Additional image direction: ${prompt.trim()}`
+        : "Create a landscape image depicting the current scene of this conversation. Use the recent conversation to determine the scene, characters, setting, mood, and actions. Do not include written text in the image.",
+    ].filter(Boolean);
+
+    const finalPrompt = contextParts.join("\n\n").slice(0, 800);
+
     setSendingState(true);
     setGeneratingImage(true);
     setError(null);
@@ -806,7 +844,7 @@ export function ChatWorkspace({
         },
         body: JSON.stringify({
           action: "generate-chat",
-          prompt: trimmedPrompt,
+          prompt: finalPrompt,
           conversationId: conversation.id,
           characterId,
         }),
@@ -832,14 +870,26 @@ export function ChatWorkspace({
       }
 
       const result = payload as {
-        message?: unknown;
+        message?: {
+          id?: unknown;
+          role?: unknown;
+          content?: unknown;
+          createdAt?: unknown;
+          type?: unknown;
+          prompt?: unknown;
+          imagePath?: unknown;
+          imageUrl?: unknown;
+        };
         imageUrl?: unknown;
         imagePath?: unknown;
       };
 
+      const savedMessage = result.message;
+
       if (
-        !result.message ||
-        typeof result.message !== "object" ||
+        !savedMessage ||
+        typeof savedMessage.id !== "string" ||
+        savedMessage.role !== "assistant" ||
         typeof result.imageUrl !== "string" ||
         typeof result.imagePath !== "string"
       ) {
@@ -848,48 +898,36 @@ export function ChatWorkspace({
         );
       }
 
-      const savedMessage = result.message as {
-        id?: unknown;
-        role?: unknown;
-        content?: unknown;
-        createdAt?: unknown;
-      };
-
-      if (
-        typeof savedMessage.id !== "string" ||
-        savedMessage.role !== "assistant" ||
-        typeof savedMessage.content !== "string"
-      ) {
-        throw new Error(
-          "The image service did not return a valid conversation message.",
-        );
-      }
-
-      const marker = parseImageMarker(savedMessage.content);
-
-      if (!marker) {
-        throw new Error(
-          "The saved image message could not be read.",
-        );
-      }
+      const marker =
+        typeof savedMessage.content === "string"
+          ? parseImageMarker(savedMessage.content)
+          : null;
 
       const imageMessage: DisplayMessage = {
         id: savedMessage.id,
         role: "assistant",
-        content: savedMessage.content,
+        content:
+          marker?.prompt ??
+          (typeof savedMessage.content === "string"
+            ? savedMessage.content
+            : finalPrompt),
         createdAt:
           typeof savedMessage.createdAt === "string"
             ? savedMessage.createdAt
             : new Date().toISOString(),
         kind: "image",
-        prompt: marker.prompt || trimmedPrompt,
-        imagePath: result.imagePath,
+        prompt:
+          typeof savedMessage.prompt === "string"
+            ? savedMessage.prompt
+            : marker?.prompt || finalPrompt,
+        imagePath:
+          typeof savedMessage.imagePath === "string"
+            ? savedMessage.imagePath
+            : result.imagePath,
         imageUrl: result.imageUrl,
       };
 
-      if (
-        activeConversationIdRef.current !== conversation.id
-      ) {
+      if (activeConversationIdRef.current !== conversation.id) {
         return;
       }
 
@@ -937,13 +975,14 @@ export function ChatWorkspace({
     }
 
     const imageCommand = trimmedDraft.match(
-      /^\/(?:image|imagine)(?:\s+([\s\S]*))?$/i,
+      /^\/(image|imagine)(?:\s+([\s\S]*))?$/i,
     );
 
     if (imageCommand) {
-      const prompt = imageCommand[1]?.trim();
+      const command = imageCommand[1].toLowerCase();
+      const prompt = imageCommand[2]?.trim() ?? "";
 
-      if (!prompt) {
+      if (!prompt && command === "image") {
         setError("Add a prompt after /image.");
         return;
       }
@@ -1294,12 +1333,21 @@ export function ChatWorkspace({
                     {isImage ? (
                       <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-border/70 bg-surface/70 shadow-lg">
                         {message.imageUrl ? (
-                          <img
-                            src={message.imageUrl}
-                            alt={message.prompt || "Generated image"}
-                            className="block h-auto max-h-[720px] w-full object-contain"
-                            loading="lazy"
-                          />
+                          <a
+                            href={message.imageUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label="Open generated image in a new tab"
+                            title="Open image"
+                            className="block cursor-zoom-in"
+                          >
+                            <img
+                              src={message.imageUrl}
+                              alt={message.prompt || "Generated image"}
+                              className="block h-auto max-h-[720px] w-full object-contain"
+                              loading="lazy"
+                            />
+                          </a>
                         ) : (
                           <div className="flex aspect-square w-full items-center justify-center bg-surface text-sm text-muted">
                             Loading generated image…

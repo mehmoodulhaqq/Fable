@@ -11,9 +11,13 @@ import {
   AuthorizationError,
   requireUser,
 } from "@/server/security/authorization";
-import { addGalleryItem } from "@/server/services/gallery-service";
+import {
+  addGalleryItem,
+  addGalleryItems,
+} from "@/server/services/gallery-service";
 import {
   generateCharacterImages,
+  generateGalleryImages,
   ImageGenerationError,
   isImageGenerationConfigured,
 } from "@/server/services/image-service";
@@ -32,6 +36,7 @@ import {
 
 const CHAT_IMAGE_PREFIX = "fable-image:";
 const CHAT_IMAGE_PROMPT_MAX_LENGTH = 800;
+const GALLERY_IMAGE_PROMPT_MAX_LENGTH = 1800;
 const CLOUDFLARE_AI_ENDPOINT =
   "https://api.cloudflare.com/client/v4/accounts";
 
@@ -185,6 +190,104 @@ export async function POST(request: Request) {
         : {};
 
     const user = await requireUser();
+
+    // Dedicated Gallery image generation.
+    if (payload.action === "generate-gallery") {
+      const prompt =
+        typeof payload.prompt === "string"
+          ? payload.prompt.trim()
+          : "";
+
+      const orientation =
+        payload.orientation === "portrait" ||
+        payload.orientation === "landscape"
+          ? payload.orientation
+          : null;
+
+      if (prompt.length < 10) {
+        return NextResponse.json(
+          { error: "Please provide a more detailed image prompt." },
+          { status: 400 },
+        );
+      }
+
+      if (prompt.length > GALLERY_IMAGE_PROMPT_MAX_LENGTH) {
+        return NextResponse.json(
+          {
+            error: `Image prompts must be ${GALLERY_IMAGE_PROMPT_MAX_LENGTH} characters or fewer.`,
+          },
+          { status: 400 },
+        );
+      }
+
+      if (!orientation) {
+        return NextResponse.json(
+          { error: "Choose portrait or landscape orientation." },
+          { status: 400 },
+        );
+      }
+
+      if (!isImageGenerationConfigured()) {
+        return NextResponse.json(
+          { error: "Image generation is not configured yet." },
+          { status: 503 },
+        );
+      }
+
+      const generatedImages = await generateGalleryImages(
+        prompt,
+        orientation,
+      );
+
+      const uploadResults = await Promise.allSettled(
+        generatedImages.map((image) =>
+          uploadGeneratedGalleryImage(
+            user.id,
+            image.data,
+            image.mimeType,
+          ),
+        ),
+      );
+
+      const galleryUrls = uploadResults
+        .filter(
+          (result): result is PromiseFulfilledResult<string> =>
+            result.status === "fulfilled",
+        )
+        .map((result) => result.value);
+
+      if (galleryUrls.length === 0) {
+        const firstFailure = uploadResults.find(
+          (result): result is PromiseRejectedResult =>
+            result.status === "rejected",
+        );
+
+        if (firstFailure?.reason instanceof MediaError) {
+          throw firstFailure.reason;
+        }
+
+        throw new MediaError("Could not save the generated images.");
+      }
+
+      try {
+        await addGalleryItems(user.id, galleryUrls);
+      } catch (error) {
+        console.error(
+          "Could not register generated images in Gallery",
+          error,
+        );
+
+        throw new MediaError(
+          "The images were generated but could not be saved to Gallery.",
+          503,
+        );
+      }
+
+      return NextResponse.json({
+        images: galleryUrls.map((url) => ({ url })),
+        orientation,
+      });
+    }
 
     if (payload.action === "generate-chat") {
       const prompt =

@@ -1,5 +1,7 @@
 
 import type { Metadata } from "next";
+import Link from "next/link";
+import { Suspense } from "react";
 
 import { SignInPrompt } from "@/features/auth/sign-in-prompt";
 import { GalleryWorkflow } from "@/features/gallery/gallery-workflow";
@@ -12,7 +14,34 @@ export const metadata: Metadata = {
   title: "Gallery",
 };
 
-export default async function GalleryPage() {
+function GallerySkeleton() {
+  return (
+    <main className="relative mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
+      <div className="mb-8 animate-pulse">
+        <div className="mb-4 h-3 w-32 rounded bg-surface-raised" />
+        <div className="h-10 w-64 max-w-full rounded-lg bg-surface-raised" />
+        <div className="mt-3 h-4 w-80 max-w-full rounded bg-surface-raised" />
+      </div>
+
+      <section
+        aria-label="Loading your gallery"
+        aria-busy="true"
+        className="min-h-64 rounded-3xl border border-border/70 bg-surface/50 p-3 shadow-lg shadow-black/5 backdrop-blur-sm sm:p-5"
+      >
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
+          {Array.from({ length: 10 }).map((_, index) => (
+            <div
+              key={index}
+              className="aspect-square animate-pulse rounded-2xl border border-border/70 bg-surface-raised"
+            />
+          ))}
+        </div>
+      </section>
+    </main>
+  );
+}
+
+async function GalleryPageContent() {
   const user = await getCurrentUser().catch(() => null);
 
   if (!user) {
@@ -47,16 +76,45 @@ export default async function GalleryPage() {
             </p>
           </div>
 
-          <div className="inline-flex w-fit items-center gap-2 rounded-full border border-border bg-surface/80 px-4 py-2 text-xs font-semibold text-muted">
-            <span className="text-foreground tabular-nums">{items.length}</span>
-            {items.length === 1 ? "saved image" : "saved images"}
-          </div>
+          <Link
+            href="/gallery/create"
+            className="inline-flex min-h-11 w-fit items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/15 transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="size-4"
+              aria-hidden="true"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Create a new image
+          </Link>
         </div>
       </header>
 
-      <div className="rounded-3xl border border-border/70 bg-surface/50 p-3 shadow-lg shadow-black/5 backdrop-blur-sm sm:p-5">
+      <section className="min-h-64 rounded-3xl border border-border/70 bg-surface/50 p-3 shadow-lg shadow-black/5 backdrop-blur-sm sm:p-5">
+        <div className="mb-5 flex justify-end">
+          <span className="inline-flex items-center gap-2 rounded-full border border-border bg-surface/80 px-4 py-2 text-xs font-semibold text-muted">
+            <span className="text-foreground tabular-nums">{items.length}</span>
+            {items.length === 1 ? "saved image" : "saved images"}
+          </span>
+        </div>
+
         <GalleryWorkflow items={items} />
-      </div>
+      </section>
     </main>
+  );
+}
+
+export default function GalleryPage() {
+  return (
+    <Suspense fallback={<GallerySkeleton />}>
+      <GalleryPageContent />
+    </Suspense>
   );
 }
