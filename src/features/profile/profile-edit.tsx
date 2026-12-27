@@ -97,12 +97,12 @@ export function ProfileEdit({
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-3 py-5 sm:px-6 sm:py-8 lg:px-8">
-      <div className="mb-6">
+    <div className="mx-auto w-full max-w-2xl">
+      <div className="mb-5 sm:mb-7">
         <button
           type="button"
           onClick={() => router.push("/profile")}
-          className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-muted transition hover:text-foreground"
+          className="group mb-5 inline-flex min-h-10 items-center gap-2 rounded-xl text-sm font-medium text-muted transition hover:text-foreground"
         >
           <svg
             viewBox="0 0 24 24"
@@ -111,7 +111,7 @@ export function ProfileEdit({
             strokeWidth="1.8"
             strokeLinecap="round"
             strokeLinejoin="round"
-            className="size-4"
+            className="size-4 transition-transform group-hover:-translate-x-0.5"
             aria-hidden="true"
           >
             <path d="m15 18-6-6 6-6" />
@@ -119,69 +119,55 @@ export function ProfileEdit({
           Back to profile
         </button>
 
-        <div className="flex items-center gap-3">
-          <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="size-5"
-              aria-hidden="true"
-            >
-              <path d="m15 5 4 4M4 20l4.2-.8L19 8.4a2.8 2.8 0 0 0-4-4L4.8 15.8 4 20Z" />
-            </svg>
+        <div>
+          <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+            <span className="size-1.5 rounded-full bg-primary" />
+            Account settings
           </div>
 
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-              Edit your profile
-            </h1>
-            <p className="mt-1 text-sm text-muted">
-              Make your Fable identity your own.
-            </p>
-          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+            Edit profile
+          </h1>
+
+          <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted">
+            Personalize your identity and how others see you on Fable.
+          </p>
         </div>
       </div>
 
       <form
         onSubmit={handleSubmit}
         noValidate
-        className="relative isolate grid gap-7 overflow-hidden rounded-3xl border border-border/70 bg-surface p-5 shadow-2xl shadow-black/10 sm:gap-8 sm:p-8"
+        className="overflow-hidden rounded-2xl border border-border/70 bg-surface shadow-xl shadow-black/5 sm:rounded-3xl"
       >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-28 -top-36 -z-10 size-80 rounded-full bg-primary/[0.08] blur-[100px]"
-        />
-
-        <section className="grid gap-4">
-          <div>
-            <h2 className="text-base font-semibold text-foreground">
+        <section className="p-4 sm:p-7">
+          <div className="mb-5">
+            <h2 className="text-sm font-semibold text-foreground">
               Profile picture
             </h2>
-            <p className="mt-1 text-sm text-muted">
-              Choose an image that represents you.
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              This is how people will recognize you.
             </p>
           </div>
 
-          <ProfilePhotoField
-            value={avatarUrl}
-            name={displayName || "Profile"}
-            onChanged={setAvatarUrl}
-          />
+          <div className="flex justify-center rounded-2xl border border-border/60 bg-background/40 px-3 py-6 sm:py-8">
+            <ProfilePhotoField
+              value={avatarUrl}
+              name={displayName || "Profile"}
+              onChanged={setAvatarUrl}
+            />
+          </div>
         </section>
 
         <div className="h-px bg-border/70" />
 
-        <section className="grid gap-4">
+        <section className="grid gap-5 p-4 sm:gap-6 sm:p-7">
           <div>
-            <h2 className="text-base font-semibold text-foreground">
+            <h2 className="text-sm font-semibold text-foreground">
               Personal information
             </h2>
-            <p className="mt-1 text-sm text-muted">
-              These details help people recognize you.
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Update your name, username, and introduction.
             </p>
           </div>
 
@@ -230,48 +216,60 @@ export function ProfileEdit({
               maxLength={300}
               rows={4}
             />
-            <p className="text-right text-xs tabular-nums text-muted">
-              {description.length}/300
-            </p>
+
+            <div className="flex justify-between gap-3">
+              <span className="text-xs text-muted">
+                A short introduction about yourself.
+              </span>
+              <span className="shrink-0 text-xs tabular-nums text-muted">
+                {description.length}/300
+              </span>
+            </div>
           </div>
         </section>
 
         {error ? (
-          <p
-            role="alert"
-            className="rounded-xl border border-danger/30 bg-danger/10 p-3 text-sm leading-6 text-danger"
-          >
-            {error}
-          </p>
+          <div className="px-4 pb-4 sm:px-7">
+            <p
+              role="alert"
+              className="rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-3 text-sm leading-relaxed text-danger"
+            >
+              {error}
+            </p>
+          </div>
         ) : null}
 
         {saved ? (
-          <p
-            role="status"
-            className="rounded-xl border border-primary/20 bg-primary/10 px-4 py-3 text-sm text-primary"
-          >
-            Your profile has been saved successfully.
-          </p>
+          <div className="px-4 pb-4 sm:px-7">
+            <p
+              role="status"
+              className="rounded-xl border border-primary/20 bg-primary/10 px-3.5 py-3 text-sm text-primary"
+            >
+              Your profile has been saved successfully.
+            </p>
+          </div>
         ) : null}
 
-        <div className="flex flex-col-reverse gap-2 border-t border-border/70 pt-5 sm:flex-row sm:justify-end">
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => router.push("/profile")}
-            disabled={saving}
-            className="w-full sm:w-auto"
-          >
-            Cancel
-          </Button>
+        <div className="border-t border-border/70 bg-background/30 p-4 sm:px-7 sm:py-5">
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => router.push("/profile")}
+              disabled={saving}
+              className="w-full sm:w-auto"
+            >
+              Cancel
+            </Button>
 
-          <Button
-            type="submit"
-            loading={saving}
-            className="w-full sm:w-auto"
-          >
-            Save changes
-          </Button>
+            <Button
+              type="submit"
+              loading={saving}
+              className="w-full sm:w-auto"
+            >
+              Save changes
+            </Button>
+          </div>
         </div>
       </form>
     </div>
