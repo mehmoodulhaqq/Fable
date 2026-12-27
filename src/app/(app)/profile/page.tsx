@@ -1,3 +1,4 @@
+
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -149,16 +150,16 @@ export default async function OwnProfilePage() {
               </p>
             )}
 
-            <div className="mt-7 grid grid-cols-3 gap-3 border-t border-border/70 pt-6">
+            <div className="mt-7 grid grid-cols-2 gap-3 border-t border-border/70 pt-6 sm:grid-cols-3">
               {stats.map((stat) => (
                 <div
                   key={stat.label}
-                  className="rounded-2xl border border-border/60 bg-surface-raised/60 p-3 sm:p-4"
+                  className="min-w-0 rounded-2xl border border-border/60 bg-surface-raised/60 p-3 sm:p-4"
                 >
                   <p className="text-2xl font-bold tabular-nums sm:text-3xl">
                     {stat.value}
                   </p>
-                  <p className="mt-1 text-xs font-medium text-muted">
+                  <p className="mt-1 whitespace-nowrap text-xs font-medium text-muted">
                     {stat.label}
                   </p>
                 </div>
