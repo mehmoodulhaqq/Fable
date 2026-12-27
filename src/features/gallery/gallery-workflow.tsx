@@ -9,6 +9,11 @@ import { useRouter } from "next/navigation";
 import { EmptyState } from "@/components/feedback-states";
 import type { GalleryItem } from "@/server/services/gallery-service";
 
+type ImageDimensions = {
+  width: number;
+  height: number;
+};
+
 function MoreIcon() {
   return (
     <svg
@@ -102,10 +107,12 @@ function GalleryImage({
   src,
   alt = "Saved generated image",
   className = "",
+  onDimensions,
 }: {
   src: string;
   alt?: string;
   className?: string;
+  onDimensions?: (dimensions: ImageDimensions) => void;
 }) {
   const [failed, setFailed] = useState(false);
 
@@ -142,6 +149,16 @@ function GalleryImage({
       sizes="(min-width: 1536px) 300px, (min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
       unoptimized
       className={className}
+      onLoad={(event) => {
+        const image = event.currentTarget;
+
+        if (image.naturalWidth && image.naturalHeight) {
+          onDimensions?.({
+            width: image.naturalWidth,
+            height: image.naturalHeight,
+          });
+        }
+      }}
       onError={() => setFailed(true)}
     />
   );
@@ -152,6 +169,9 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
   const menuRef = useRef<HTMLDivElement>(null);
 
   const [galleryItems, setGalleryItems] = useState(items);
+  const [imageDimensions, setImageDimensions] = useState<
+    Record<string, ImageDimensions>
+  >({});
   const [selectedItem, setSelectedItem] = useState<GalleryItem | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<GalleryItem | null>(null);
@@ -213,6 +233,27 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [openMenuId]);
+
+  function handleImageDimensions(
+    itemId: string,
+    dimensions: ImageDimensions,
+  ) {
+    setImageDimensions((current) => {
+      const previous = current[itemId];
+
+      if (
+        previous?.width === dimensions.width &&
+        previous?.height === dimensions.height
+      ) {
+        return current;
+      }
+
+      return {
+        ...current,
+        [itemId]: dimensions,
+      };
+    });
+  }
 
   async function handleDownload(item: GalleryItem) {
     setOpenMenuId(null);
@@ -292,11 +333,19 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
         throw new Error(payload?.error || "Could not delete this image.");
       }
 
+      const deletedId = pendingDelete.id;
+
       setGalleryItems((current) =>
-        current.filter((item) => item.id !== pendingDelete.id),
+        current.filter((item) => item.id !== deletedId),
       );
 
-      if (selectedItem?.id === pendingDelete.id) {
+      setImageDimensions((current) => {
+        const next = { ...current };
+        delete next[deletedId];
+        return next;
+      });
+
+      if (selectedItem?.id === deletedId) {
         setSelectedItem(null);
       }
 
@@ -346,6 +395,13 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
     );
   }
 
+  const selectedDimensions = selectedItem
+    ? imageDimensions[selectedItem.id] ?? { width: 768, height: 1024 }
+    : { width: 768, height: 1024 };
+
+  const selectedAspectRatio =
+    selectedDimensions.width / selectedDimensions.height;
+
   return (
     <>
       {error && (
@@ -366,100 +422,115 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
       )}
 
       <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
-        {galleryItems.map((item) => (
-          <li key={item.id} className="min-w-0">
-            <div className="group relative">
-              <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-surface-raised sm:rounded-2xl sm:border sm:border-border/70 sm:shadow-sm sm:transition sm:duration-300 sm:group-hover:-translate-y-1 sm:group-hover:border-primary/40 sm:group-hover:shadow-xl sm:group-hover:shadow-primary/5">
-                {item.imageUrl ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenMenuId(null);
-                      setSelectedItem(item);
-                    }}
-                    aria-label="Preview saved image"
-                    className="absolute inset-0 z-0 block size-full cursor-zoom-in text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
-                  >
-                    <GalleryImage
-                      src={item.imageUrl}
-                      className="object-contain transition-transform duration-500 ease-out sm:group-hover:scale-[1.025]"
-                    />
-                  </button>
-                ) : (
-                  <ImagePlaceholder />
-                )}
+        {galleryItems.map((item) => {
+          const dimensions = imageDimensions[item.id] ?? {
+            width: 768,
+            height: 1024,
+          };
 
+          return (
+            <li key={item.id} className="min-w-0">
+              <div className="group relative">
                 <div
-                  ref={openMenuId === item.id ? menuRef : null}
-                  className="absolute right-1.5 top-1.5 z-10 sm:right-2 sm:top-2"
+                  className="relative overflow-hidden rounded-lg bg-surface-raised sm:rounded-2xl sm:border sm:border-border/70 sm:shadow-sm sm:transition sm:duration-300 sm:group-hover:-translate-y-1 sm:group-hover:border-primary/40 sm:group-hover:shadow-xl sm:group-hover:shadow-primary/5"
+                  style={{
+                    aspectRatio: `${dimensions.width} / ${dimensions.height}`,
+                  }}
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenMenuId((current) =>
-                        current === item.id ? null : item.id,
-                      );
-                    }}
-                    aria-label="Image options"
-                    aria-haspopup="menu"
-                    aria-expanded={openMenuId === item.id}
-                    className="flex size-8 items-center justify-center rounded-md bg-black/35 text-white shadow-sm backdrop-blur-md transition hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:size-9"
-                  >
-                    <MoreIcon />
-                  </button>
-
-                  {openMenuId === item.id && (
-                    <div
-                      role="menu"
-                      className="absolute right-0 top-9 z-20 w-max min-w-[132px] overflow-hidden rounded-lg border border-white/15 bg-surface/75 p-1 shadow-xl shadow-black/20 backdrop-blur-2xl animate-in fade-in zoom-in-95 duration-150 sm:top-10"
+                  {item.imageUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenuId(null);
+                        setSelectedItem(item);
+                      }}
+                      aria-label="Preview saved image"
+                      className="absolute inset-0 z-0 block size-full cursor-zoom-in text-left focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
                     >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={downloadingId === item.id}
-                        onClick={() => handleDownload(item)}
-                        className="inline-flex min-h-8 w-auto items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-left text-xs font-medium text-foreground transition hover:bg-white/10 disabled:cursor-wait disabled:opacity-60"
-                      >
-                        <DownloadIcon />
-                        {downloadingId === item.id
-                          ? "Downloading..."
-                          : "Download image"}
-                      </button>
+                      <GalleryImage
+                        src={item.imageUrl}
+                        onDimensions={(loadedDimensions) =>
+                          handleImageDimensions(item.id, loadedDimensions)
+                        }
+                        className="object-cover transition-transform duration-500 ease-out sm:group-hover:scale-[1.025]"
+                      />
+                    </button>
+                  ) : (
+                    <ImagePlaceholder />
+                  )}
 
-                      <div className="my-1 h-px bg-border/50" />
+                  <div
+                    ref={openMenuId === item.id ? menuRef : null}
+                    className="absolute right-1.5 top-1.5 z-10 sm:right-2 sm:top-2"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenuId((current) =>
+                          current === item.id ? null : item.id,
+                        );
+                      }}
+                      aria-label="Image options"
+                      aria-haspopup="menu"
+                      aria-expanded={openMenuId === item.id}
+                      className="flex size-8 items-center justify-center rounded-md bg-black/35 text-white shadow-sm backdrop-blur-md transition hover:bg-black/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:size-9"
+                    >
+                      <MoreIcon />
+                    </button>
 
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setOpenMenuId(null);
-                          setPendingDelete(item);
-                        }}
-                        className="inline-flex min-h-8 w-auto items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-left text-xs font-medium text-red-500 transition hover:bg-red-500/10 dark:text-red-400"
+                    {openMenuId === item.id && (
+                      <div
+                        role="menu"
+                        className="absolute right-0 top-9 z-20 w-max min-w-[132px] overflow-hidden rounded-lg border border-white/15 bg-surface/90 p-1 shadow-xl shadow-black/20 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 sm:top-10"
                       >
-                        <TrashIcon />
-                        Delete image
-                      </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={downloadingId === item.id}
+                          onClick={() => handleDownload(item)}
+                          className="inline-flex min-h-8 w-auto items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-left text-xs font-medium text-foreground transition hover:bg-white/10 disabled:cursor-wait disabled:opacity-60"
+                        >
+                          <DownloadIcon />
+                          {downloadingId === item.id
+                            ? "Downloading..."
+                            : "Download image"}
+                        </button>
+
+                        <div className="my-1 h-px bg-border/50" />
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpenMenuId(null);
+                            setPendingDelete(item);
+                          }}
+                          className="inline-flex min-h-8 w-auto items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-left text-xs font-medium text-red-500 transition hover:bg-red-500/10 dark:text-red-400"
+                        >
+                          <TrashIcon />
+                          Delete image
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {downloadingId === item.id && (
+                    <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center bg-black/35 backdrop-blur-[1px]">
+                      <span className="rounded-full bg-black/65 px-3 py-1.5 text-xs font-medium text-white">
+                        Preparing download...
+                      </span>
                     </div>
                   )}
                 </div>
-
-                {downloadingId === item.id && (
-                  <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center bg-black/35 backdrop-blur-[1px]">
-                    <span className="rounded-full bg-black/65 px-3 py-1.5 text-xs font-medium text-white">
-                      Preparing download...
-                    </span>
-                  </div>
-                )}
               </div>
-            </div>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
 
       {selectedItem && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-background/65 p-2 backdrop-blur-2xl sm:p-5"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-2 backdrop-blur-sm sm:p-4"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
               setSelectedItem(null);
@@ -467,86 +538,34 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
           }}
           role="presentation"
         >
+          <button
+            type="button"
+            onClick={() => setSelectedItem(null)}
+            aria-label="Close image preview"
+            className="absolute right-3 top-3 z-[102] flex size-10 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white shadow-lg backdrop-blur-md transition hover:bg-black/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:right-5 sm:top-5"
+          >
+            <CloseIcon />
+          </button>
+
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Image preview"
-            className="relative flex h-[min(92dvh,900px)] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-white/20 bg-surface/70 shadow-[0_24px_100px_rgba(0,0,0,0.35),0_0_45px_rgba(160,100,255,0.10)] backdrop-blur-3xl sm:h-[min(90dvh,860px)] sm:rounded-2xl"
+            className="relative shrink-0 overflow-hidden rounded-md shadow-[0_12px_60px_rgba(0,0,0,0.35)]"
+            style={{
+              width: `min(94vw, calc(90dvh * ${selectedAspectRatio}))`,
+              aspectRatio: `${selectedDimensions.width} / ${selectedDimensions.height}`,
+              maxHeight: "90dvh",
+            }}
           >
-            {/* Subtle glass reflections across the popup surface. */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 z-0 bg-[linear-gradient(135deg,rgba(255,255,255,0.10),transparent_28%,transparent_72%,rgba(255,255,255,0.045))]"
+            <GalleryImage
+              src={selectedItem.imageUrl}
+              alt="Full-size saved generated image"
+              onDimensions={(dimensions) =>
+                handleImageDimensions(selectedItem.id, dimensions)
+              }
+              className="object-contain"
             />
-
-            <div className="relative z-10 flex h-12 shrink-0 items-center justify-between border-b border-white/10 bg-white/[0.035] px-3.5 backdrop-blur-xl sm:h-14 sm:px-5">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <span className="size-1.5 shrink-0 rounded-full bg-primary shadow-[0_0_10px_rgba(200,100,255,0.65)]" />
-                <span className="text-sm font-medium text-foreground">
-                  Image preview
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setSelectedItem(null)}
-                aria-label="Close image preview"
-                className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted transition hover:bg-white/10 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-              >
-                <CloseIcon />
-              </button>
-            </div>
-
-            <div className="relative z-10 flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-background/20 p-2 sm:p-5">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_0%,rgba(255,255,255,0.14),transparent_55%),radial-gradient(ellipse_at_0%_50%,rgba(255,255,255,0.075),transparent_40%),radial-gradient(ellipse_at_100%_50%,rgba(255,255,255,0.075),transparent_40%)]"
-              />
-
-              <div className="relative h-full w-full overflow-hidden rounded-lg border border-white/10 bg-white/[0.025] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_12px_40px_rgba(0,0,0,0.12)]">
-                <GalleryImage
-                  src={selectedItem.imageUrl}
-                  alt="Full-size saved generated image"
-                  className="object-contain"
-                />
-              </div>
-
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-5 top-2 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent sm:inset-x-10"
-              />
-            </div>
-
-            <div className="relative z-10 flex min-h-14 shrink-0 items-center justify-between gap-3 border-t border-white/10 bg-white/[0.035] px-3.5 backdrop-blur-xl sm:min-h-16 sm:px-5">
-              <span className="hidden text-xs text-muted sm:block">
-                Full-size preview
-              </span>
-
-              <div className="ml-auto flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={downloadingId === selectedItem.id}
-                  onClick={() => handleDownload(selectedItem)}
-                  className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/[0.045] px-3 text-xs font-medium text-foreground backdrop-blur-md transition hover:border-white/25 hover:bg-white/10 disabled:cursor-wait disabled:opacity-60"
-                >
-                  <DownloadIcon />
-                  <span>
-                    {downloadingId === selectedItem.id
-                      ? "Downloading..."
-                      : "Download"}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPendingDelete(selectedItem)}
-                  className="inline-flex h-9 items-center justify-center gap-2 rounded-lg px-3 text-xs font-medium text-red-500 transition hover:bg-red-500/10 dark:text-red-400"
-                >
-                  <TrashIcon />
-                  Delete
-                </button>
-              </div>
-            </div>
           </div>
         </div>
       )}
