@@ -369,7 +369,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
         {galleryItems.map((item) => (
           <li key={item.id} className="min-w-0">
             <div className="group relative">
-              <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-surface-raised sm:aspect-square sm:rounded-2xl sm:border sm:border-border/70 sm:shadow-sm sm:transition sm:duration-300 sm:group-hover:-translate-y-1 sm:group-hover:border-primary/40 sm:group-hover:shadow-xl sm:group-hover:shadow-primary/5">
+              <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-surface-raised sm:rounded-2xl sm:border sm:border-border/70 sm:shadow-sm sm:transition sm:duration-300 sm:group-hover:-translate-y-1 sm:group-hover:border-primary/40 sm:group-hover:shadow-xl sm:group-hover:shadow-primary/5">
                 {item.imageUrl ? (
                   <button
                     type="button"
@@ -382,7 +382,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                   >
                     <GalleryImage
                       src={item.imageUrl}
-                      className="object-cover transition-transform duration-500 ease-out sm:group-hover:scale-[1.04]"
+                      className="object-contain transition-transform duration-500 ease-out sm:group-hover:scale-[1.025]"
                     />
                   </button>
                 ) : (
@@ -411,22 +411,22 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                   {openMenuId === item.id && (
                     <div
                       role="menu"
-                      className="absolute right-0 top-9 z-20 w-44 overflow-hidden rounded-lg border border-border bg-surface p-1 shadow-xl shadow-black/15 animate-in fade-in zoom-in-95 duration-150 sm:top-10"
+                      className="absolute right-0 top-9 z-20 w-max min-w-[132px] overflow-hidden rounded-lg border border-white/15 bg-surface/75 p-1 shadow-xl shadow-black/20 backdrop-blur-2xl animate-in fade-in zoom-in-95 duration-150 sm:top-10"
                     >
                       <button
                         type="button"
                         role="menuitem"
                         disabled={downloadingId === item.id}
                         onClick={() => handleDownload(item)}
-                        className="flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-xs font-medium text-foreground transition hover:bg-surface-raised disabled:cursor-wait disabled:opacity-60"
+                        className="inline-flex min-h-8 w-auto items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-left text-xs font-medium text-foreground transition hover:bg-white/10 disabled:cursor-wait disabled:opacity-60"
                       >
                         <DownloadIcon />
                         {downloadingId === item.id
                           ? "Downloading..."
-                          : "Download"}
+                          : "Download image"}
                       </button>
 
-                      <div className="my-1 h-px bg-border/70" />
+                      <div className="my-1 h-px bg-border/50" />
 
                       <button
                         type="button"
@@ -435,10 +435,10 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                           setOpenMenuId(null);
                           setPendingDelete(item);
                         }}
-                        className="flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-xs font-medium text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
+                        className="inline-flex min-h-8 w-auto items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-left text-xs font-medium text-red-500 transition hover:bg-red-500/10 dark:text-red-400"
                       >
                         <TrashIcon />
-                        Delete
+                        Delete image
                       </button>
                     </div>
                   )}
@@ -459,7 +459,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
 
       {selectedItem && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-background/75 p-2 backdrop-blur-xl sm:p-5"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-background/65 p-2 backdrop-blur-2xl sm:p-5"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
               setSelectedItem(null);
@@ -471,11 +471,17 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
             role="dialog"
             aria-modal="true"
             aria-label="Image preview"
-            className="relative flex h-[min(92dvh,900px)] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-border/80 bg-surface shadow-2xl shadow-black/25 sm:h-[min(90dvh,860px)] sm:rounded-2xl"
+            className="relative flex h-[min(92dvh,900px)] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-white/20 bg-surface/70 shadow-[0_24px_100px_rgba(0,0,0,0.35),0_0_45px_rgba(160,100,255,0.10)] backdrop-blur-3xl sm:h-[min(90dvh,860px)] sm:rounded-2xl"
           >
-            <div className="flex h-12 shrink-0 items-center justify-between border-b border-border/70 px-3.5 sm:h-14 sm:px-5">
+            {/* Subtle glass reflections across the popup surface. */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-0 bg-[linear-gradient(135deg,rgba(255,255,255,0.10),transparent_28%,transparent_72%,rgba(255,255,255,0.045))]"
+            />
+
+            <div className="relative z-10 flex h-12 shrink-0 items-center justify-between border-b border-white/10 bg-white/[0.035] px-3.5 backdrop-blur-xl sm:h-14 sm:px-5">
               <div className="flex min-w-0 items-center gap-2.5">
-                <span className="size-1.5 shrink-0 rounded-full bg-primary" />
+                <span className="size-1.5 shrink-0 rounded-full bg-primary shadow-[0_0_10px_rgba(200,100,255,0.65)]" />
                 <span className="text-sm font-medium text-foreground">
                   Image preview
                 </span>
@@ -485,23 +491,33 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                 type="button"
                 onClick={() => setSelectedItem(null)}
                 aria-label="Close image preview"
-                className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted transition hover:bg-surface-raised hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted transition hover:bg-white/10 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <CloseIcon />
               </button>
             </div>
 
-            <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-background/25 p-2 sm:p-5">
-              <div className="relative h-full w-full">
+            <div className="relative z-10 flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-background/20 p-2 sm:p-5">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_0%,rgba(255,255,255,0.14),transparent_55%),radial-gradient(ellipse_at_0%_50%,rgba(255,255,255,0.075),transparent_40%),radial-gradient(ellipse_at_100%_50%,rgba(255,255,255,0.075),transparent_40%)]"
+              />
+
+              <div className="relative h-full w-full overflow-hidden rounded-lg border border-white/10 bg-white/[0.025] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_12px_40px_rgba(0,0,0,0.12)]">
                 <GalleryImage
                   src={selectedItem.imageUrl}
                   alt="Full-size saved generated image"
                   className="object-contain"
                 />
               </div>
+
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-5 top-2 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent sm:inset-x-10"
+              />
             </div>
 
-            <div className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-t border-border/70 px-3.5 sm:min-h-16 sm:px-5">
+            <div className="relative z-10 flex min-h-14 shrink-0 items-center justify-between gap-3 border-t border-white/10 bg-white/[0.035] px-3.5 backdrop-blur-xl sm:min-h-16 sm:px-5">
               <span className="hidden text-xs text-muted sm:block">
                 Full-size preview
               </span>
@@ -511,7 +527,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                   type="button"
                   disabled={downloadingId === selectedItem.id}
                   onClick={() => handleDownload(selectedItem)}
-                  className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-border px-3 text-xs font-medium text-foreground transition hover:bg-surface-raised disabled:cursor-wait disabled:opacity-60"
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/[0.045] px-3 text-xs font-medium text-foreground backdrop-blur-md transition hover:border-white/25 hover:bg-white/10 disabled:cursor-wait disabled:opacity-60"
                 >
                   <DownloadIcon />
                   <span>
@@ -524,7 +540,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                 <button
                   type="button"
                   onClick={() => setPendingDelete(selectedItem)}
-                  className="inline-flex h-9 items-center justify-center gap-2 rounded-lg px-3 text-xs font-medium text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
+                  className="inline-flex h-9 items-center justify-center gap-2 rounded-lg px-3 text-xs font-medium text-red-500 transition hover:bg-red-500/10 dark:text-red-400"
                 >
                   <TrashIcon />
                   Delete
