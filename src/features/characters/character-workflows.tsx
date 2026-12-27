@@ -1,10 +1,10 @@
-
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { Button, TextField, TextArea } from "@/components/form-controls";
+import { ConfirmDialog } from "@/components/dialogs";
 import { cn } from "@/lib/utils";
 import {
   CHARACTER_NAME_MAX_LENGTH,
@@ -478,12 +478,14 @@ function GreetingFields({
   onChange,
   onAdd,
   onRemove,
+  maxLength,
 }: {
   greetings: string[];
   errors: Record<string, string>;
   onChange: (index: number, value: string) => void;
   onAdd: () => void;
   onRemove: (index: number) => void;
+  maxLength?: number;
 }) {
   return (
     <div className="grid gap-4">
@@ -525,7 +527,7 @@ function GreetingFields({
             label={`Greeting ${index + 1}`}
             value={greeting}
             onChange={(event) => onChange(index, event.target.value)}
-            maxLength={CHARACTER_GREETING_MAX_LENGTH}
+            {...(maxLength !== undefined ? { maxLength } : {})}
             rows={3}
             className="border-white/10 bg-[#0b1220] focus-visible:border-cyan-400 focus-visible:ring-cyan-400/10"
           />
@@ -616,10 +618,87 @@ export function CreateCharacterWizard({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pendingDestination, setPendingDestination] = useState<string | null>(
+    null,
+  );
 
   const totalSteps = WIZARD_STEPS.length;
   const currentStep = WIZARD_STEPS[step - 1];
   const imageBusy = studio.generating || studio.uploading;
+
+  const hasUnsavedChanges = Boolean(
+    name ||
+      studio.appearance ||
+      studio.selectedImage ||
+      tagline ||
+      description ||
+      definition ||
+      speakingStyle ||
+      greetings.some(Boolean) ||
+      visibility !== "public" ||
+      categoryIds.length > 0,
+  );
+
+  useEffect(() => {
+    function handleNavigation(event: MouseEvent) {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+
+      const target = event.target;
+
+      if (!(target instanceof Element)) return;
+
+      const link = target.closest("a[href]");
+
+      if (!(link instanceof HTMLAnchorElement)) return;
+
+      if (
+        link.target === "_blank" ||
+        link.hasAttribute("download")
+      ) {
+        return;
+      }
+
+      const destination = new URL(link.href, window.location.href);
+
+      if (destination.origin !== window.location.origin) return;
+
+      const currentPath = window.location.pathname;
+
+      if (
+        destination.pathname === currentPath &&
+        destination.search === window.location.search &&
+        destination.hash
+      ) {
+        return;
+      }
+
+      if (!hasUnsavedChanges) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      setPendingDestination(
+        `${destination.pathname}${destination.search}${destination.hash}`,
+      );
+      setConfirmOpen(true);
+    }
+
+    document.addEventListener("click", handleNavigation, true);
+
+    return () => {
+      document.removeEventListener("click", handleNavigation, true);
+    };
+  }, [hasUnsavedChanges]);
 
   function goBack() {
     if (imageBusy || submitting) return;
@@ -817,7 +896,6 @@ export function CreateCharacterWizard({
                 label="Character name"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                maxLength={CHARACTER_NAME_MAX_LENGTH}
                 error={errors.name}
                 autoComplete="off"
                 required
@@ -843,7 +921,6 @@ export function CreateCharacterWizard({
                 hint="Be descriptive. A detailed prompt gives the image generator more direction."
                 value={studio.appearance}
                 onChange={(event) => studio.setAppearance(event.target.value)}
-                maxLength={CHARACTER_IMAGE_PROMPT_MAX_LENGTH}
                 rows={6}
                 className="border-white/10 bg-[#0b1220]"
               />
@@ -939,7 +1016,6 @@ export function CreateCharacterWizard({
                 hint="A short line displayed on character cards."
                 value={tagline}
                 onChange={(event) => setTagline(event.target.value)}
-                maxLength={CHARACTER_TAGLINE_MAX_LENGTH}
                 error={errors.tagline}
                 autoComplete="off"
                 required
@@ -951,7 +1027,6 @@ export function CreateCharacterWizard({
                 hint="A public background shown on the character's profile."
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
-                maxLength={CHARACTER_DESCRIPTION_MAX_LENGTH}
                 error={errors.description}
                 rows={4}
                 required
@@ -964,7 +1039,6 @@ export function CreateCharacterWizard({
                   hint="Private AI instructions: identity, personality, background, motivations, boundaries, and behaviour."
                   value={definition}
                   onChange={(event) => setDefinition(event.target.value)}
-                  maxLength={CHARACTER_DEFINITION_MAX_LENGTH}
                   error={errors.definition}
                   rows={7}
                   required
@@ -977,7 +1051,6 @@ export function CreateCharacterWizard({
                 hint="How they communicate: tone, vocabulary, rhythm, humour, and catchphrases."
                 value={speakingStyle}
                 onChange={(event) => setSpeakingStyle(event.target.value)}
-                maxLength={CHARACTER_SPEAKING_STYLE_MAX_LENGTH}
                 error={errors.speakingStyle}
                 rows={4}
                 required
@@ -1021,6 +1094,27 @@ export function CreateCharacterWizard({
           </div>
         </form>
       </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={(open) => {
+          setConfirmOpen(open);
+
+          if (!open) {
+            setPendingDestination(null);
+          }
+        }}
+        title="Leave character creation?"
+        description="You have unsaved changes. If you leave now, your character creation progress will be lost."
+        confirmLabel="Leave"
+        cancelLabel="Stay"
+        destructive
+        onConfirm={() => {
+          if (pendingDestination) {
+            router.push(pendingDestination);
+          }
+        }}
+      />
     </section>
   );
 }
@@ -1302,6 +1396,7 @@ export function CharacterEditor({
               removeGreeting(index);
               setSaved(false);
             }}
+            maxLength={CHARACTER_GREETING_MAX_LENGTH}
           />
         </div>
 

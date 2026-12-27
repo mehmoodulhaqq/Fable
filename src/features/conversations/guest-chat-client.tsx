@@ -17,6 +17,8 @@ import {
   type GuestConversation,
 } from "@/lib/guest-chat";
 
+const LONG_PRESS_DURATION = 550;
+
 /** Ensures a guest session, creates an empty conversation, then opens it. */
 export function GuestChatStart({
   characterId,
@@ -208,6 +210,43 @@ export function GuestChatsList({
 }) {
   const [conversations, setConversations] =
     useState<GuestConversation[] | null>(null);
+  const [hiddenCharacterIds, setHiddenCharacterIds] = useState<string[]>([]);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+
+  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressNextClick = useRef(false);
+
+  function clearPressTimer() {
+    if (pressTimer.current) {
+      clearTimeout(pressTimer.current);
+      pressTimer.current = null;
+    }
+  }
+
+  function handleTouchStart(characterId: string) {
+    clearPressTimer();
+    suppressNextClick.current = false;
+
+    pressTimer.current = setTimeout(() => {
+      suppressNextClick.current = true;
+      setOpenMenuId(characterId);
+    }, LONG_PRESS_DURATION);
+  }
+
+  function handleTouchEnd() {
+    clearPressTimer();
+  }
+
+  function removeFromChats(characterId: string) {
+    setHiddenCharacterIds((current) =>
+      current.includes(characterId)
+        ? current
+        : [...current, characterId],
+    );
+
+    setOpenMenuId(null);
+    suppressNextClick.current = false;
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -222,6 +261,10 @@ export function GuestChatsList({
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  useEffect(() => {
+    return () => clearPressTimer();
   }, []);
 
   if (conversations === null) {
@@ -263,16 +306,27 @@ export function GuestChatsList({
 
   const characterGroups = Array.from(
     conversationsByCharacter.entries(),
-  ).map(([characterId, characterConversations]) => ({
-    characterId,
-    conversations: characterConversations,
-    latestConversation: characterConversations[0],
-    conversationCount: characterConversations.length,
-    totalMessages: characterConversations.reduce(
-      (total, conversation) => total + conversation.messages.length,
-      0,
-    ),
-  }));
+  )
+    .filter(([characterId]) => !hiddenCharacterIds.includes(characterId))
+    .map(([characterId, characterConversations]) => ({
+      characterId,
+      conversations: characterConversations,
+      latestConversation: characterConversations[0],
+      conversationCount: characterConversations.length,
+      totalMessages: characterConversations.reduce(
+        (total, conversation) => total + conversation.messages.length,
+        0,
+      ),
+    }));
+
+  if (characterGroups.length === 0) {
+    return (
+      <EmptyState
+        title="No chats to show"
+        description="Your conversations are still saved. Start a new chat from Explore or refresh this page to show your characters again."
+      />
+    );
+  }
 
   return (
     <ul className="mx-auto grid w-full max-w-3xl gap-2.5">
@@ -280,10 +334,30 @@ export function GuestChatsList({
         const summary = conversationSummary(group.latestConversation);
 
         return (
-          <li key={group.characterId}>
+          <li
+            key={group.characterId}
+            className="relative"
+            onTouchStart={() => handleTouchStart(group.characterId)}
+            onTouchEnd={handleTouchEnd}
+            onTouchMove={handleTouchEnd}
+            onTouchCancel={handleTouchEnd}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              clearPressTimer();
+              setOpenMenuId(group.characterId);
+            }}
+          >
             <Link
               href={`/characters/${group.characterId}/history`}
-              className="group flex items-center gap-3 rounded-2xl border border-border bg-surface p-4 transition-all hover:border-primary/50 hover:bg-surface-raised sm:gap-4 sm:p-5"
+              onClick={(event) => {
+                if (suppressNextClick.current) {
+                  event.preventDefault();
+                  suppressNextClick.current = false;
+                }
+
+                setOpenMenuId(null);
+              }}
+              className="group flex items-center gap-3 rounded-2xl border border-border bg-surface p-4 pr-14 transition-all hover:border-primary/50 hover:bg-surface-raised sm:gap-4 sm:p-5 sm:pr-14"
             >
               <Avatar
                 src={characterAvatarUrls[group.characterId]}
@@ -325,6 +399,42 @@ export function GuestChatsList({
                 </svg>
               </span>
             </Link>
+
+            <button
+              type="button"
+              aria-label={`Options for ${characterNames[group.characterId] ?? "character"}`}
+              aria-expanded={openMenuId === group.characterId}
+              onClick={() => {
+                suppressNextClick.current = false;
+                setOpenMenuId((current) =>
+                  current === group.characterId ? null : group.characterId,
+                );
+              }}
+              className="absolute right-3 top-3 z-10 flex size-8 items-center justify-center rounded-full bg-surface text-muted shadow-sm transition-colors hover:bg-surface-raised hover:text-foreground"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                className="size-5"
+                aria-hidden="true"
+              >
+                <circle cx="5" cy="12" r="1.7" />
+                <circle cx="12" cy="12" r="1.7" />
+                <circle cx="19" cy="12" r="1.7" />
+              </svg>
+            </button>
+
+            {openMenuId === group.characterId && (
+              <div className="absolute right-3 top-12 z-20 w-48 rounded-xl border border-border bg-surface p-1 shadow-lg">
+                <button
+                  type="button"
+                  onClick={() => removeFromChats(group.characterId)}
+                  className="flex w-full items-center rounded-lg px-3 py-2.5 text-left text-sm text-destructive transition-colors hover:bg-surface-raised"
+                >
+                  Remove from Chats
+                </button>
+              </div>
+            )}
           </li>
         );
       })}

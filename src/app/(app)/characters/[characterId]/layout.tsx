@@ -1,10 +1,7 @@
-
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 
-import { CharacterWorkspaceHeader } from "@/components/character-workspace-header";
-import { CharacterWorkspaceNav } from "@/components/character-workspace-nav";
-import { CharacterWorkspaceShell } from "@/components/character-workspace-shell";
+import { CharacterRouteShell } from "@/components/character-route-shell";
 import { getCurrentUser } from "@/server/security/authorization";
 import { getCharacterProfile } from "@/server/services/character-service";
 
@@ -39,21 +36,13 @@ export default async function CharacterLayout({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
-      <header className="relative z-30 shrink-0 border-b border-border/60 bg-background">
-        <CharacterWorkspaceHeader
-          characterId={characterId}
-          characterName={character.name}
-          characterAvatarUrl={character.avatarUrl}
-          characterTagline={character.tagline}
-        />
-
-        <CharacterWorkspaceNav characterId={characterId} />
-      </header>
-
-      <CharacterWorkspaceShell characterId={characterId}>
-        {children}
-      </CharacterWorkspaceShell>
-    </div>
+    <CharacterRouteShell
+      characterId={characterId}
+      characterName={character.name}
+      characterAvatarUrl={character.avatarUrl}
+      characterTagline={character.tagline}
+    >
+      {children}
+    </CharacterRouteShell>
   );
 }

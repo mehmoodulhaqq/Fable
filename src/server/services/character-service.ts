@@ -1,3 +1,4 @@
+
 import {
   CHARACTER_DEFINITION_MAX_LENGTH,
   CHARACTER_DESCRIPTION_MAX_LENGTH,
@@ -313,7 +314,7 @@ export async function getCharacterProfile(
 
     character.creator_id
       ? supabase
-          .from("profiles")
+          .from("profiles_public")
           .select("display_name, username")
           .eq("id", character.creator_id)
           .maybeSingle()
@@ -326,6 +327,10 @@ export async function getCharacterProfile(
 
   if (greetingsResult.error) {
     console.error("Could not load character greetings", greetingsResult.error);
+  }
+
+  if (creatorResult.error) {
+    console.error("Could not load character creator", creatorResult.error);
   }
 
   const categoryIds = (linksResult.data ?? []).map(
