@@ -4,10 +4,7 @@ import { notFound } from "next/navigation";
 
 import { CharacterProfileView } from "@/features/characters/character-profiles";
 import { getCurrentUser } from "@/server/security/authorization";
-import {
-  getCharacterProfile,
-  getRelatedCharacters,
-} from "@/server/services/character-service";
+import { getCharacterProfile } from "@/server/services/character-service";
 
 export const instant = false;
 
@@ -26,13 +23,7 @@ export default async function CharacterInfoPage({
     notFound();
   }
 
-  const [user, relatedCharacters] = await Promise.all([
-    getCurrentUser().catch(() => null),
-    getRelatedCharacters(
-      character.id,
-      character.categories.map((category) => category.id),
-    ),
-  ]);
+  const user = await getCurrentUser().catch(() => null);
 
   return (
     <main className="relative min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-8 lg:px-8">
@@ -45,7 +36,6 @@ export default async function CharacterInfoPage({
         <CharacterProfileView
           character={character}
           isOwner={Boolean(user && user.id === character.creatorId)}
-          relatedCharacters={relatedCharacters}
         />
       </div>
     </main>
