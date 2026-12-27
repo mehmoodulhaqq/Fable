@@ -1,3 +1,4 @@
+
 import { createClient } from "@/lib/supabase/server";
 import { generateSignedUrls } from "@/server/services/media-service";
 
@@ -134,6 +135,22 @@ function mapMessage(row: {
     createdAt: row.created_at,
     type: "text",
   };
+}
+
+/**
+ * Counts the /imagine requests in a conversation.
+ *
+ * Failed image generations are included because the command is
+ * saved as a user message before image generation begins.
+ */
+export function countImagineRequests(
+  messages: ConversationMessage[],
+): number {
+  return messages.filter(
+    (message) =>
+      message.role === "user" &&
+      /^\/imagine(?:\s+[\s\S]*)?$/i.test(message.content.trim()),
+  ).length;
 }
 
 /**
@@ -482,7 +499,7 @@ export async function createConversationForCharacter(
 
 /**
  * Saves a user message and returns its database-generated ID
- * and timestamp. This avoids reloading the conversation afterward.
+ * and timestamp.
  */
 export async function addUserMessage(
   userId: string,

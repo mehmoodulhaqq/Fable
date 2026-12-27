@@ -18,10 +18,12 @@ import {
 } from "@/server/services/gallery-service";
 import {
   generateCharacterImages,
-  generateChatImage,
+  generateChatImageWithProvider,
   generateGalleryImages,
   ImageGenerationError,
+  isChatImageGenerationConfigured,
   isImageGenerationConfigured,
+  type ChatImageProvider,
 } from "@/server/services/image-service";
 import {
   addAssistantMessage,
@@ -93,6 +95,41 @@ function parseImageMessage(content: string): {
   } catch {
     return null;
   }
+}
+
+/**
+ * Counts previous /imagine commands in this conversation.
+ *
+ * The current request is saved before generation starts, so failed
+ * provider attempts also count toward the next provider selection.
+ */
+function getNextChatImageProvider(
+  conversationMessages: {
+    role: string;
+    content: string;
+  }[],
+): {
+  preferred: ChatImageProvider;
+  fallback: ChatImageProvider;
+  requestNumber: number;
+} {
+  const previousRequests = conversationMessages.filter(
+    (message) =>
+      message.role === "user" &&
+      /^\/imagine(?:\s+[\s\S]*)?$/i.test(message.content.trim()),
+  ).length;
+
+  const requestNumber = previousRequests + 1;
+
+  const preferred: ChatImageProvider =
+    requestNumber % 2 === 1 ? "cloudflare" : "ai-horde";
+
+  return {
+    preferred,
+    fallback:
+      preferred === "cloudflare" ? "ai-horde" : "cloudflare",
+    requestNumber,
+  };
 }
 
 export async function POST(request: Request) {
@@ -328,9 +365,9 @@ export async function POST(request: Request) {
         );
       }
 
-      if (!isImageGenerationConfigured()) {
+      if (!isChatImageGenerationConfigured()) {
         return NextResponse.json(
-          { error: "Image generation is not configured yet." },
+          { error: "No chat image provider is configured." },
           { status: 503 },
         );
       }
@@ -352,14 +389,27 @@ export async function POST(request: Request) {
         character,
       );
 
+      // Determine the provider from this conversation's previous
+      // /imagine requests. The first request uses Cloudflare.
+      const providerSelection = getNextChatImageProvider(
+        conversation.messages,
+      );
+
+      // Save the command before prompt preparation or image generation.
+      // This means failed attempts still advance the alternation.
+      const savedUserMessage = await addUserMessage(
+        user.id,
+        conversation.id,
+        userRequest,
+      );
+
       // Remove the command itself. An empty result is valid:
       // Gemini will choose a scene using the recent conversation.
       const userInstruction = userRequest
         .replace(/^\/imagine\b/i, "")
         .trim();
 
-      // Gemini prepares the visual prompt using the character's
-      // established identity and the latest conversation context.
+      // Gemini prompt preparation remains unchanged.
       const visualPrompt = await generateConversationVisualPrompt({
         character,
         characterDetails,
@@ -367,7 +417,33 @@ export async function POST(request: Request) {
         userInstruction,
       });
 
-      const generatedImage = await generateChatImage(visualPrompt);
+      let generatedImage;
+
+      try {
+        generatedImage = await generateChatImageWithProvider(
+          visualPrompt,
+          providerSelection.preferred,
+        );
+      } catch (preferredError) {
+        console.error(
+          `Chat image provider ${providerSelection.preferred} failed. Trying ${providerSelection.fallback}.`,
+          preferredError,
+        );
+
+        try {
+          generatedImage = await generateChatImageWithProvider(
+            visualPrompt,
+            providerSelection.fallback,
+          );
+        } catch (fallbackError) {
+          console.error(
+            `Chat image fallback provider ${providerSelection.fallback} also failed.`,
+            fallbackError,
+          );
+
+          throw fallbackError;
+        }
+      }
 
       const galleryUrl = await uploadGeneratedGalleryImage(
         user.id,
@@ -398,13 +474,6 @@ export async function POST(request: Request) {
         );
       }
 
-      // Save the user's original command, not the expanded image prompt.
-      const savedUserMessage = await addUserMessage(
-        user.id,
-        conversation.id,
-        userRequest,
-      );
-
       // Store the final Gemini-generated visual prompt with the image.
       const savedMessage = await addAssistantMessage(
         conversation.id,
@@ -420,6 +489,8 @@ export async function POST(request: Request) {
         message: savedMessage,
         imageUrl: galleryUrl,
         imagePath,
+        provider: providerSelection.preferred,
+        requestNumber: providerSelection.requestNumber,
       });
     }
 

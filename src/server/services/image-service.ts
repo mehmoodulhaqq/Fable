@@ -7,15 +7,18 @@ import {
 const CLOUDFLARE_AI_ENDPOINT =
   "https://api.cloudflare.com/client/v4/accounts";
 
+const AI_HORDE_API_ENDPOINT = "https://aihorde.net/api/v2";
+
 const MAX_PROMPT_LENGTH = 800;
 const MAX_CHAT_PROMPT_LENGTH = 1800;
 
 // Cloudflare FLUX accepts a maximum of 2,048 prompt characters.
-// Keep chat prompts below that limit to leave a safety margin.
 const MAX_PROVIDER_PROMPT_LENGTH = 2048;
 const MAX_CHAT_FINAL_PROMPT_LENGTH = 2000;
 
 const REQUEST_TIMEOUT_MS = 60_000;
+const HORDE_IMAGE_TIMEOUT_MS = 180_000;
+const HORDE_POLL_INTERVAL_MS = 2_000;
 
 export class ImageGenerationError extends Error {
   readonly status: 502 | 503;
@@ -34,6 +37,8 @@ export interface GeneratedImage {
 
 export type GalleryImageOrientation = "portrait" | "landscape";
 
+export type ChatImageProvider = "cloudflare" | "ai-horde";
+
 interface CloudflareImageResponse {
   result?: {
     image?: string;
@@ -45,8 +50,78 @@ interface CloudflareImageResponse {
   }[];
 }
 
+interface HordeModel {
+  name?: string;
+  count?: number;
+}
+
+interface HordeSubmitResponse {
+  id?: string;
+  message?: string;
+}
+
+interface HordeCheckResponse {
+  done?: boolean;
+  faulted?: boolean;
+  is_possible?: boolean;
+  message?: string;
+}
+
+interface HordeGeneration {
+  img?: string;
+  model?: string;
+  seed?: string | number;
+}
+
+interface HordeStatusResponse {
+  done?: boolean;
+  faulted?: boolean;
+  generations?: HordeGeneration[];
+  message?: string;
+}
+
+interface HordeConfig {
+  apiKey: string;
+  clientAgent: string;
+  models: string[];
+}
+
 export function isImageGenerationConfigured(): boolean {
   return isCloudflareImageConfigured();
+}
+
+/**
+ * Chat image generation can use either provider.
+ * Other image-generation features still use Cloudflare only.
+ */
+export function isChatImageGenerationConfigured(): boolean {
+  return (
+    isCloudflareImageConfigured() ||
+    getHordeConfig() !== null
+  );
+}
+
+function getHordeConfig(): HordeConfig | null {
+  const apiKey = process.env.AI_HORDE_API_KEY?.trim();
+
+  const models = [
+    process.env.AI_HORDE_MODEL_1,
+    process.env.AI_HORDE_MODEL_2,
+    process.env.AI_HORDE_MODEL_3,
+  ]
+    .map((model) => model?.trim() ?? "")
+    .filter(Boolean);
+
+  if (!apiKey || models.length === 0) {
+    return null;
+  }
+
+  return {
+    apiKey,
+    clientAgent:
+      process.env.AI_HORDE_CLIENT_AGENT?.trim() || "Fable:1.0",
+    models,
+  };
 }
 
 function limitPromptLength(
@@ -86,9 +161,8 @@ function buildGalleryImagePrompt(
 }
 
 /**
- * Builds a landscape image prompt for chat.
- * Uses the same composition pipeline as Gallery, with additional
- * visual direction that complements Fable's dark, crimson-accented style.
+ * Builds the shared visual prompt for chat image providers.
+ * Both providers receive the same prepared prompt.
  */
 function buildChatImagePrompt(description: string): string {
   const galleryPrompt = buildGalleryImagePrompt(
@@ -106,7 +180,6 @@ function buildChatImagePrompt(description: string): string {
     "Keep the scene coherent and visually balanced. No captions, lettering, logos, or watermarks.",
   ].join(" ");
 
-  // Apply the limit after adding every styling instruction.
   return limitPromptLength(
     completePrompt,
     MAX_CHAT_FINAL_PROMPT_LENGTH,
@@ -138,8 +211,6 @@ async function generateOne(
     );
   }
 
-  // Final safety check: never send an oversized prompt to Cloudflare,
-  // even if another prompt builder is changed in the future.
   const safePrompt = limitPromptLength(
     cleanPrompt,
     MAX_PROVIDER_PROMPT_LENGTH,
@@ -156,8 +227,6 @@ async function generateOne(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        // The API token stays on the server and is never returned
-        // to the browser or included in application logs.
         Authorization: `Bearer ${config.apiToken}`,
       },
       body: JSON.stringify({
@@ -232,21 +301,405 @@ async function generateOne(
   };
 }
 
-/**
- * Generates one landscape image for a chat conversation.
- */
-export async function generateChatImage(
-  description: string,
-): Promise<GeneratedImage> {
-  const config = getCloudflareImageConfig();
+function getHordeHeaders(config: HordeConfig): HeadersInit {
+  return {
+    apikey: config.apiKey,
+    "Client-Agent": config.clientAgent,
+    "Content-Type": "application/json",
+  };
+}
 
-  if (!config) {
+async function readHordeJson<T>(
+  response: Response,
+  description: string,
+): Promise<T> {
+  const responseText = await response.text();
+
+  let payload: unknown;
+
+  try {
+    payload = JSON.parse(responseText);
+  } catch {
     throw new ImageGenerationError(
-      "Image generation is not configured yet.",
+      `AI Horde returned an invalid response while ${description}.`,
+    );
+  }
+
+  if (!response.ok) {
+    const message =
+      payload &&
+      typeof payload === "object" &&
+      "message" in payload &&
+      typeof payload.message === "string"
+        ? payload.message
+        : `HTTP ${response.status}`;
+
+    console.error(
+      `AI Horde request failed while ${description}`,
+      response.status,
+      message,
+    );
+
+    throw new ImageGenerationError(
+      `AI Horde could not complete the image request: ${message}`,
+      response.status === 429 || response.status >= 500
+        ? 503
+        : 502,
+    );
+  }
+
+  return payload as T;
+}
+
+/**
+ * Only submit models configured in the environment that currently
+ * have at least one online worker.
+ */
+async function getAvailableHordeModels(
+  config: HordeConfig,
+): Promise<string[]> {
+  let response: Response;
+
+  try {
+    response = await fetch(
+      `${AI_HORDE_API_ENDPOINT}/status/models`,
+      {
+        method: "GET",
+        headers: getHordeHeaders(config),
+        signal: AbortSignal.timeout(15_000),
+        cache: "no-store",
+      },
+    );
+  } catch (error) {
+    console.error("Could not retrieve AI Horde model availability", error);
+
+    throw new ImageGenerationError(
+      "AI Horde is currently unavailable. Please try again.",
       503,
     );
   }
 
+  const models = await readHordeJson<HordeModel[]>(
+    response,
+    "checking available models",
+  );
+
+  if (!Array.isArray(models)) {
+    throw new ImageGenerationError(
+      "AI Horde returned an invalid model list.",
+    );
+  }
+
+  const availableNames = new Set(
+    models
+      .filter(
+        (model) =>
+          typeof model.name === "string" &&
+          Number(model.count ?? 0) > 0,
+      )
+      .map((model) => model.name as string),
+  );
+
+  return config.models.filter((model) =>
+    availableNames.has(model),
+  );
+}
+
+async function downloadHordeImage(
+  imageValue: string,
+): Promise<GeneratedImage> {
+  if (!imageValue.trim()) {
+    throw new ImageGenerationError(
+      "AI Horde returned an empty image.",
+    );
+  }
+
+  // Support data URLs if the API or storage configuration returns one.
+  const dataUrlMatch = imageValue.match(
+    /^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/,
+  );
+
+  if (dataUrlMatch) {
+    return {
+      mimeType: dataUrlMatch[1],
+      data: dataUrlMatch[2],
+    };
+  }
+
+  // Support raw base64 responses as well.
+  if (
+    !imageValue.startsWith("https://") &&
+    !imageValue.startsWith("http://")
+  ) {
+    return {
+      data: imageValue,
+      mimeType: "image/webp",
+    };
+  }
+
+  let response: Response;
+
+  try {
+    response = await fetch(imageValue, {
+      method: "GET",
+      signal: AbortSignal.timeout(30_000),
+      cache: "no-store",
+    });
+  } catch (error) {
+    console.error("Could not download the AI Horde image", error);
+
+    throw new ImageGenerationError(
+      "AI Horde generated an image, but it could not be downloaded.",
+      503,
+    );
+  }
+
+  if (!response.ok) {
+    throw new ImageGenerationError(
+      "AI Horde generated an image, but its download failed.",
+    );
+  }
+
+  const contentLength = Number(
+    response.headers.get("content-length") ?? 0,
+  );
+
+  if (contentLength > 15 * 1024 * 1024) {
+    throw new ImageGenerationError(
+      "The generated image is too large to save.",
+    );
+  }
+
+  const imageBuffer = Buffer.from(await response.arrayBuffer());
+
+  if (imageBuffer.length === 0) {
+    throw new ImageGenerationError(
+      "AI Horde returned an empty image file.",
+    );
+  }
+
+  if (imageBuffer.length > 15 * 1024 * 1024) {
+    throw new ImageGenerationError(
+      "The generated image is too large to save.",
+    );
+  }
+
+  const contentType =
+    response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
+
+  const mimeType = contentType.startsWith("image/")
+    ? contentType
+    : "image/webp";
+
+  return {
+    data: imageBuffer.toString("base64"),
+    mimeType,
+  };
+}
+
+async function generateWithHorde(
+  prompt: string,
+  config: HordeConfig,
+): Promise<GeneratedImage> {
+  const cleanPrompt = limitPromptLength(
+    prompt,
+    MAX_PROVIDER_PROMPT_LENGTH,
+  );
+
+  if (!cleanPrompt) {
+    throw new ImageGenerationError(
+      "Please provide a description for the image.",
+    );
+  }
+
+  const availableModels = await getAvailableHordeModels(config);
+
+  if (availableModels.length === 0) {
+    throw new ImageGenerationError(
+      "None of your configured AI Horde models currently have online workers. Please try again later.",
+      503,
+    );
+  }
+
+  let submitResponse: Response;
+
+  try {
+    submitResponse = await fetch(
+      `${AI_HORDE_API_ENDPOINT}/generate/async`,
+      {
+        method: "POST",
+        headers: getHordeHeaders(config),
+        body: JSON.stringify({
+          prompt: cleanPrompt,
+          models: availableModels,
+          params: {
+            width: 1024,
+            height: 768,
+            steps: 25,
+            n: 1,
+            cfg_scale: 7,
+          },
+          nsfw: true,
+          censor_nsfw: false,
+          r2: true,
+        }),
+        signal: AbortSignal.timeout(30_000),
+      },
+    );
+  } catch (error) {
+    console.error("Could not submit the AI Horde image request", error);
+
+    throw new ImageGenerationError(
+      "AI Horde could not be reached. Please try again.",
+      503,
+    );
+  }
+
+  const submission = await readHordeJson<HordeSubmitResponse>(
+    submitResponse,
+    "submitting the image request",
+  );
+
+  if (!submission.id) {
+    throw new ImageGenerationError(
+      submission.message ||
+        "AI Horde did not accept the image request.",
+      503,
+    );
+  }
+
+  const requestId = submission.id;
+  const startedAt = Date.now();
+
+  let completed = false;
+
+  while (Date.now() - startedAt < HORDE_IMAGE_TIMEOUT_MS) {
+    await new Promise((resolve) =>
+      setTimeout(resolve, HORDE_POLL_INTERVAL_MS),
+    );
+
+    let checkResponse: Response;
+
+    try {
+      checkResponse = await fetch(
+        `${AI_HORDE_API_ENDPOINT}/generate/check/${encodeURIComponent(requestId)}`,
+        {
+          method: "GET",
+          headers: getHordeHeaders(config),
+          signal: AbortSignal.timeout(15_000),
+          cache: "no-store",
+        },
+      );
+    } catch (error) {
+      console.error("Could not check AI Horde generation status", error);
+
+      throw new ImageGenerationError(
+        "AI Horde's generation status could not be checked.",
+        503,
+      );
+    }
+
+    const check = await readHordeJson<HordeCheckResponse>(
+      checkResponse,
+      "checking image generation status",
+    );
+
+    if (check.faulted) {
+      throw new ImageGenerationError(
+        check.message ||
+          "AI Horde could not generate this image.",
+      );
+    }
+
+    if (check.done) {
+      completed = true;
+      break;
+    }
+
+    if (check.is_possible === false) {
+      throw new ImageGenerationError(
+        "No AI Horde workers can currently fulfill this image request.",
+        503,
+      );
+    }
+  }
+
+  if (!completed) {
+    // Do not leave an unfinished job running after Fable stops waiting.
+    try {
+      await fetch(
+        `${AI_HORDE_API_ENDPOINT}/generate/status/${encodeURIComponent(requestId)}`,
+        {
+          method: "DELETE",
+          headers: getHordeHeaders(config),
+          signal: AbortSignal.timeout(10_000),
+        },
+      );
+    } catch {
+      // The request may already have expired or completed.
+    }
+
+    throw new ImageGenerationError(
+      "AI Horde is taking too long to generate this image. Please try again.",
+      503,
+    );
+  }
+
+  let statusResponse: Response;
+
+  try {
+    statusResponse = await fetch(
+      `${AI_HORDE_API_ENDPOINT}/generate/status/${encodeURIComponent(requestId)}`,
+      {
+        method: "GET",
+        headers: getHordeHeaders(config),
+        signal: AbortSignal.timeout(20_000),
+        cache: "no-store",
+      },
+    );
+  } catch (error) {
+    console.error("Could not retrieve the AI Horde image", error);
+
+    throw new ImageGenerationError(
+      "AI Horde completed the request, but the image could not be retrieved.",
+      503,
+    );
+  }
+
+  const status = await readHordeJson<HordeStatusResponse>(
+    statusResponse,
+    "retrieving the generated image",
+  );
+
+  if (status.faulted) {
+    throw new ImageGenerationError(
+      status.message || "AI Horde could not generate this image.",
+    );
+  }
+
+  const generatedImage = status.generations?.find(
+    (generation) =>
+      typeof generation.img === "string" &&
+      generation.img.length > 0,
+  );
+
+  if (!generatedImage?.img) {
+    throw new ImageGenerationError(
+      "AI Horde finished the request but did not return an image.",
+    );
+  }
+
+  return downloadHordeImage(generatedImage.img);
+}
+
+/**
+ * Generates one chat image with the requested provider.
+ * The caller is responsible for provider selection and fallback.
+ */
+export async function generateChatImageWithProvider(
+  description: string,
+  provider: ChatImageProvider,
+): Promise<GeneratedImage> {
   const cleanDescription = description.trim();
 
   if (!cleanDescription) {
@@ -257,11 +710,33 @@ export async function generateChatImage(
 
   const prompt = buildChatImagePrompt(cleanDescription);
 
-  return generateOne(prompt, config);
+  if (provider === "cloudflare") {
+    const config = getCloudflareImageConfig();
+
+    if (!config) {
+      throw new ImageGenerationError(
+        "Cloudflare image generation is not configured.",
+        503,
+      );
+    }
+
+    return generateOne(prompt, config);
+  }
+
+  const hordeConfig = getHordeConfig();
+
+  if (!hordeConfig) {
+    throw new ImageGenerationError(
+      "AI Horde image generation is not configured.",
+      503,
+    );
+  }
+
+  return generateWithHorde(prompt, hordeConfig);
 }
 
 /**
- * Generates Gallery image variations.
+ * Generates Gallery image variations using Cloudflare only.
  * Portrait creates four variations; landscape creates two.
  */
 export async function generateGalleryImages(
@@ -295,7 +770,6 @@ export async function generateGalleryImages(
   const images: GeneratedImage[] = [];
   const errors: unknown[] = [];
 
-  // Generate sequentially to reduce Cloudflare rate-limit failures.
   for (let index = 0; index < requestedCount; index += 1) {
     try {
       const image = await generateOne(prompt, config);
@@ -326,8 +800,7 @@ export async function generateGalleryImages(
 }
 
 /**
- * Generates character portrait variations.
- * Character profile images remain visually centered through the prompt.
+ * Generates character portrait variations using Cloudflare only.
  */
 export async function generateCharacterImages(
   description: string,
@@ -351,8 +824,6 @@ export async function generateCharacterImages(
   const images: GeneratedImage[] = [];
   const errors: unknown[] = [];
 
-  // Generate sequentially to avoid sending several requests to
-  // Cloudflare at the same time and triggering rate limits.
   for (let index = 0; index < requestedCount; index += 1) {
     try {
       const image = await generateOne(prompt, config);
