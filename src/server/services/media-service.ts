@@ -6,6 +6,7 @@ import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 const CHARACTER_BUCKET = "character-images";
 const GALLERY_BUCKET = "gallery-private";
 const SIGNED_URL_EXPIRY_SECONDS = 60 * 30;
+const GALLERY_DELETE_TIMEOUT_MS = 15_000;
 
 const BUCKETS = {
   character: CHARACTER_BUCKET,
@@ -232,20 +233,46 @@ export async function generateSignedUrl(
 
 /**
  * Deletes an image object from the private Gallery bucket.
+ * This operation uses its own timeout-enabled Supabase client.
  */
 export async function deleteGalleryObject(
   path: string,
 ): Promise<void> {
   const normalizedPath = getGalleryObjectPath(path);
-  const supabase = await createClient();
 
-  const { error } = await supabase.storage
-    .from(GALLERY_BUCKET)
-    .remove([normalizedPath]);
+  const supabase = await createClient({
+    requestTimeoutMs: GALLERY_DELETE_TIMEOUT_MS,
+  });
 
-  if (error) {
-    console.error("Could not delete gallery image", error);
-    throw new MediaError("Could not delete the image from storage.", 503);
+  try {
+    const { error } = await supabase.storage
+      .from(GALLERY_BUCKET)
+      .remove([normalizedPath]);
+
+    if (error) {
+      console.error("Could not delete gallery image", error);
+      throw new MediaError(
+        "Could not delete the image from storage.",
+        503,
+      );
+    }
+  } catch (error) {
+    if (error instanceof MediaError) {
+      throw error;
+    }
+
+    const isTimeout =
+      error instanceof Error &&
+      (error.name === "TimeoutError" || error.name === "AbortError");
+
+    console.error("Gallery image storage deletion failed", error);
+
+    throw new MediaError(
+      isTimeout
+        ? "The storage deletion request timed out. Please try again."
+        : "Could not delete the image from storage.",
+      503,
+    );
   }
 }
 

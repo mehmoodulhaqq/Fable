@@ -1,6 +1,11 @@
+
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import type { Database } from "@/types/database";
+
+interface CreateClientOptions {
+  requestTimeoutMs?: number;
+}
 
 export function isSupabaseConfigured(): boolean {
   return Boolean(
@@ -22,16 +27,20 @@ function getSupabaseConfig() {
   return { url, anonKey };
 }
 
-export async function createClient() {
+export async function createClient(options: CreateClientOptions = {}) {
   const cookieStore = await cookies();
   const { url, anonKey } = getSupabaseConfig();
 
-  return createServerClient<Database>(url, anonKey, {
+  const clientOptions = {
     cookies: {
       getAll() {
         return cookieStore.getAll();
       },
-      setAll(cookiesToSet) {
+      setAll(cookiesToSet: {
+        name: string;
+        value: string;
+        options?: Record<string, unknown>;
+      }[]) {
         try {
           cookiesToSet.forEach(({ name, value, options }) => {
             cookieStore.set(name, value, options);
@@ -41,5 +50,27 @@ export async function createClient() {
         }
       },
     },
-  });
+    ...(options.requestTimeoutMs
+      ? {
+          global: {
+            fetch: ((input: RequestInfo | URL, init?: RequestInit) => {
+              const timeoutSignal = AbortSignal.timeout(
+                options.requestTimeoutMs!,
+              );
+
+              const signal = init?.signal
+                ? AbortSignal.any([init.signal, timeoutSignal])
+                : timeoutSignal;
+
+              return fetch(input, {
+                ...init,
+                signal,
+              });
+            }) as typeof fetch,
+          },
+        }
+      : {}),
+  };
+
+  return createServerClient<Database>(url, anonKey, clientOptions);
 }

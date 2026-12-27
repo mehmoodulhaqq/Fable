@@ -10,6 +10,8 @@ import { useRouter } from "next/navigation";
 import { EmptyState } from "@/components/feedback-states";
 import type { GalleryItem } from "@/server/services/gallery-service";
 
+const DELETE_REQUEST_TIMEOUT_MS = 20_000;
+
 function MoreIcon() {
   return (
     <svg
@@ -174,9 +176,10 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        if (pendingDelete) {
+        if (pendingDelete && !deleting) {
           setPendingDelete(null);
-        } else {
+          setError(null);
+        } else if (!pendingDelete) {
           setSelectedItem(null);
         }
       }
@@ -188,7 +191,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
       document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [selectedItem, pendingDelete]);
+  }, [selectedItem, pendingDelete, deleting]);
 
   useEffect(() => {
     if (!openMenuId) return;
@@ -278,8 +281,15 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
   async function handleDelete() {
     if (!pendingDelete || deleting) return;
 
+    const itemToDelete = pendingDelete;
+    const controller = new AbortController();
+
     setDeleting(true);
     setError(null);
+
+    const timeoutId = window.setTimeout(() => {
+      controller.abort();
+    }, DELETE_REQUEST_TIMEOUT_MS);
 
     try {
       const response = await fetch("/api/images", {
@@ -287,9 +297,10 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
         headers: {
           "Content-Type": "application/json",
         },
+        signal: controller.signal,
         body: JSON.stringify({
           action: "delete-gallery",
-          id: pendingDelete.id,
+          id: itemToDelete.id,
         }),
       });
 
@@ -301,26 +312,34 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
         throw new Error(payload?.error || "Could not delete this image.");
       }
 
-      const deletedId = pendingDelete.id;
-
       setGalleryItems((current) =>
-        current.filter((item) => item.id !== deletedId),
+        current.filter((item) => item.id !== itemToDelete.id),
       );
 
-      if (selectedItem?.id === deletedId) {
+      if (selectedItem?.id === itemToDelete.id) {
         setSelectedItem(null);
       }
 
       setPendingDelete(null);
       setOpenMenuId(null);
+      setError(null);
+
       router.refresh();
     } catch (deleteError) {
-      setError(
-        deleteError instanceof Error
-          ? deleteError.message
-          : "Could not delete this image.",
-      );
+      if (controller.signal.aborted) {
+        setError(
+          "The deletion request timed out. Please check your Gallery and try again.",
+        );
+        setPendingDelete(null);
+      } else {
+        setError(
+          deleteError instanceof Error
+            ? deleteError.message
+            : "Could not delete this image.",
+        );
+      }
     } finally {
+      window.clearTimeout(timeoutId);
       setDeleting(false);
     }
   }
@@ -443,6 +462,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                         role="menuitem"
                         onClick={() => {
                           setOpenMenuId(null);
+                          setError(null);
                           setPendingDelete(item);
                         }}
                         className="flex min-h-7 w-full items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-left text-[11px] font-medium text-red-500 transition hover:bg-red-500/10 dark:text-red-400 sm:min-h-8 sm:gap-2 sm:text-xs"
