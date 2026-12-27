@@ -11,12 +11,6 @@ const MAX_PROMPT_LENGTH = 800;
 const MAX_CHAT_PROMPT_LENGTH = 1800;
 const REQUEST_TIMEOUT_MS = 60_000;
 
-const IMAGE_DIMENSIONS = {
-  square: { width: 1024, height: 1024 },
-  landscape: { width: 1024, height: 768 },
-  portrait: { width: 768, height: 1024 },
-} as const;
-
 export class ImageGenerationError extends Error {
   readonly status: 502 | 503;
 
@@ -33,11 +27,6 @@ export interface GeneratedImage {
 }
 
 export type GalleryImageOrientation = "portrait" | "landscape";
-
-interface ImageDimensions {
-  width: number;
-  height: number;
-}
 
 interface CloudflareImageResponse {
   result?: {
@@ -118,7 +107,6 @@ function getCloudflareErrorMessage(
 async function generateOne(
   prompt: string,
   config: NonNullable<ReturnType<typeof getCloudflareImageConfig>>,
-  dimensions: ImageDimensions = IMAGE_DIMENSIONS.square,
 ): Promise<GeneratedImage> {
   const endpoint =
     `${CLOUDFLARE_AI_ENDPOINT}/` +
@@ -136,8 +124,6 @@ async function generateOne(
       body: JSON.stringify({
         prompt,
         steps: 4,
-        width: dimensions.width,
-        height: dimensions.height,
       }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
@@ -232,7 +218,7 @@ export async function generateChatImage(
 
   const prompt = buildChatImagePrompt(cleanDescription);
 
-  return generateOne(prompt, config, IMAGE_DIMENSIONS.landscape);
+  return generateOne(prompt, config);
 }
 
 /**
@@ -267,18 +253,13 @@ export async function generateGalleryImages(
 
   const requestedCount = orientation === "portrait" ? 4 : 2;
 
-  const dimensions =
-    orientation === "portrait"
-      ? IMAGE_DIMENSIONS.portrait
-      : IMAGE_DIMENSIONS.landscape;
-
   const images: GeneratedImage[] = [];
   const errors: unknown[] = [];
 
   // Generate sequentially to reduce Cloudflare rate-limit failures.
   for (let index = 0; index < requestedCount; index += 1) {
     try {
-      const image = await generateOne(prompt, config, dimensions);
+      const image = await generateOne(prompt, config);
       images.push(image);
     } catch (error) {
       errors.push(error);
@@ -307,7 +288,7 @@ export async function generateGalleryImages(
 
 /**
  * Generates character portrait variations.
- * Character profile images remain square.
+ * Character profile images remain visually centered through the prompt.
  */
 export async function generateCharacterImages(
   description: string,
@@ -335,12 +316,7 @@ export async function generateCharacterImages(
   // Cloudflare at the same time and triggering rate limits.
   for (let index = 0; index < requestedCount; index += 1) {
     try {
-      const image = await generateOne(
-        prompt,
-        config,
-        IMAGE_DIMENSIONS.square,
-      );
-
+      const image = await generateOne(prompt, config);
       images.push(image);
     } catch (error) {
       errors.push(error);
