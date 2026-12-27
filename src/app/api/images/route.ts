@@ -5,7 +5,6 @@ import {
   CHARACTER_IMAGE_PROMPT_MAX_LENGTH,
   CHARACTER_IMAGE_VARIATIONS,
 } from "@/lib/constants";
-import { getCloudflareImageConfig } from "@/lib/env";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
 import {
   AuthorizationError,
@@ -19,12 +18,14 @@ import {
 } from "@/server/services/gallery-service";
 import {
   generateCharacterImages,
+  generateChatImage,
   generateGalleryImages,
   ImageGenerationError,
   isImageGenerationConfigured,
 } from "@/server/services/image-service";
 import {
   addAssistantMessage,
+  addUserMessage,
   getConversation,
 } from "@/server/services/conversation-service";
 import {
@@ -37,27 +38,26 @@ import {
 } from "@/server/services/media-service";
 
 const CHAT_IMAGE_PREFIX = "fable-image:";
-const CHAT_IMAGE_PROMPT_MAX_LENGTH = 800;
+const CHAT_IMAGE_PROMPT_MAX_LENGTH = 1800;
+const CHAT_USER_MESSAGE_MAX_LENGTH = 4000;
 const GALLERY_IMAGE_PROMPT_MAX_LENGTH = 1800;
-const CLOUDFLARE_AI_ENDPOINT =
-  "https://api.cloudflare.com/client/v4/accounts";
 
-interface CloudflareImageResponse {
-  result?: { image?: string };
-  success?: boolean;
-  errors?: { message?: string }[];
-}
-
-function createImageMessageContent(prompt: string, imagePath: string) {
+function createImageMessageContent(
+  prompt: string,
+  imagePath: string,
+  userRequest: string,
+) {
   return `${CHAT_IMAGE_PREFIX}${JSON.stringify({
     prompt,
     imagePath,
+    userRequest,
   })}`;
 }
 
 function parseImageMessage(content: string): {
   prompt: string;
   imagePath: string;
+  userRequest?: string;
 } | null {
   if (!content.startsWith(CHAT_IMAGE_PREFIX)) {
     return null;
@@ -78,82 +78,14 @@ function parseImageMessage(content: string): {
     return {
       prompt: value.prompt,
       imagePath: value.imagePath,
+      userRequest:
+        typeof value.userRequest === "string"
+          ? value.userRequest
+          : undefined,
     };
   } catch {
     return null;
   }
-}
-
-async function generateChatImage(prompt: string): Promise<string> {
-  const config = getCloudflareImageConfig();
-
-  if (!config) {
-    throw new ImageGenerationError(
-      "Image generation is not configured yet.",
-      503,
-    );
-  }
-
-  let response: Response;
-
-  try {
-    response = await fetch(
-      `${CLOUDFLARE_AI_ENDPOINT}/${encodeURIComponent(
-        config.accountId,
-      )}/ai/run/${config.model}`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${config.apiToken}`,
-        },
-        body: JSON.stringify({
-          prompt,
-          steps: 4,
-        }),
-        signal: AbortSignal.timeout(60_000),
-      },
-    );
-  } catch {
-    throw new ImageGenerationError(
-      "The image service could not be reached. Please try again.",
-      503,
-    );
-  }
-
-  const responseText = await response.text();
-
-  let payload: CloudflareImageResponse;
-
-  try {
-    payload = JSON.parse(responseText) as CloudflareImageResponse;
-  } catch {
-    throw new ImageGenerationError(
-      "The image service returned an invalid response.",
-    );
-  }
-
-  if (!response.ok || payload.success === false) {
-    console.error("Chat image generation failed", {
-      status: response.status,
-      errors: payload.errors,
-    });
-
-    throw new ImageGenerationError(
-      response.status === 429 || response.status >= 500
-        ? "The image service is temporarily busy. Please try again."
-        : "The image service could not create an image.",
-      response.status === 429 || response.status >= 500 ? 503 : 502,
-    );
-  }
-
-  if (!payload.result?.image) {
-    throw new ImageGenerationError(
-      "The image service did not return an image.",
-    );
-  }
-
-  return payload.result.image;
 }
 
 export async function POST(request: Request) {
@@ -347,10 +279,16 @@ export async function POST(request: Request) {
       });
     }
 
+    // Generate one landscape image inside the current conversation.
     if (payload.action === "generate-chat") {
       const prompt =
         typeof payload.prompt === "string"
           ? payload.prompt.trim()
+          : "";
+
+      const userRequest =
+        typeof payload.userMessage === "string"
+          ? payload.userMessage.trim()
           : "";
 
       const conversationId =
@@ -370,6 +308,17 @@ export async function POST(request: Request) {
           {
             error: `Image prompts must be ${CHAT_IMAGE_PROMPT_MAX_LENGTH} characters or fewer.`,
           },
+          { status: 400 },
+        );
+      }
+
+      if (
+        !userRequest ||
+        userRequest.length > CHAT_USER_MESSAGE_MAX_LENGTH ||
+        !/^\/imagine(?:\s+[\s\S]*)?$/i.test(userRequest)
+      ) {
+        return NextResponse.json(
+          { error: "A valid /imagine message is required." },
           { status: 400 },
         );
       }
@@ -404,8 +353,8 @@ export async function POST(request: Request) {
 
       const galleryUrl = await uploadGeneratedGalleryImage(
         user.id,
-        generatedImage,
-        "image/jpeg",
+        generatedImage.data,
+        generatedImage.mimeType,
       );
 
       const imagePath = getGalleryObjectPath(galleryUrl);
@@ -431,12 +380,26 @@ export async function POST(request: Request) {
         );
       }
 
+      // Save the user's original command, not the expanded image prompt.
+      const savedUserMessage = await addUserMessage(
+        user.id,
+        conversation.id,
+        userRequest,
+      );
+
+      // The assistant image marker is the durable record of the image
+      // generated and shared by the character.
       const savedMessage = await addAssistantMessage(
         conversation.id,
-        createImageMessageContent(prompt, imagePath),
+        createImageMessageContent(
+          prompt,
+          imagePath,
+          userRequest,
+        ),
       );
 
       return NextResponse.json({
+        userMessage: savedUserMessage,
         message: savedMessage,
         imageUrl: galleryUrl,
         imagePath,

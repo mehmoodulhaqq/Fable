@@ -53,16 +53,6 @@ function buildPrompt(description: string): string {
   return prompt.slice(0, MAX_PROMPT_LENGTH + 200);
 }
 
-/**
- * Builds a general-purpose prompt for images requested in chat.
- */
-function buildChatImagePrompt(description: string): string {
-  return description.trim().slice(0, MAX_CHAT_PROMPT_LENGTH);
-}
-
-/**
- * Builds a prompt for an image created directly from the Gallery.
- */
 function buildGalleryImagePrompt(
   description: string,
   orientation: GalleryImageOrientation,
@@ -76,6 +66,28 @@ function buildGalleryImagePrompt(
     description.trim().slice(0, MAX_CHAT_PROMPT_LENGTH),
     composition,
     "High quality, visually rich, carefully composed, no text, no watermark.",
+  ].join(" ");
+}
+
+/**
+ * Builds a landscape image prompt for chat.
+ * Uses the same composition pipeline as Gallery, with additional
+ * visual direction that complements Fable's dark, crimson-accented style.
+ */
+function buildChatImagePrompt(description: string): string {
+  const galleryPrompt = buildGalleryImagePrompt(
+    description,
+    "landscape",
+  );
+
+  return [
+    galleryPrompt,
+    "Create a beautiful, polished, professional visual with a cinematic atmosphere.",
+    "Use rich, vivid but tasteful colors, deep atmospheric shadows, elegant contrast, and refined lighting.",
+    "Use detailed environments, expressive subjects, intentional framing, and a visually engaging composition.",
+    "The result should feel stylish, immersive, and premium, with subtle dark tones and rich crimson-compatible accents where appropriate.",
+    "Avoid dull, washed-out, muddy, flat, oversaturated, or generic stock-image aesthetics.",
+    "Keep the scene coherent and visually balanced. No captions, lettering, logos, or watermarks.",
   ].join(" ");
 }
 
@@ -182,7 +194,8 @@ async function generateOne(
 }
 
 /**
- * Generates one general-purpose image for a chat conversation.
+ * Generates one landscape image for a chat conversation.
+ * Uses the same underlying Cloudflare generation function as Gallery.
  */
 export async function generateChatImage(
   description: string,
@@ -196,14 +209,15 @@ export async function generateChatImage(
     );
   }
 
-  const prompt = buildChatImagePrompt(description);
+  const cleanDescription = description.trim();
 
-  if (!prompt) {
+  if (!cleanDescription) {
     throw new ImageGenerationError(
       "Please provide a description for the image.",
-      502,
     );
   }
+
+  const prompt = buildChatImagePrompt(cleanDescription);
 
   return generateOne(prompt, config);
 }

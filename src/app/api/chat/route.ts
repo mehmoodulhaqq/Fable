@@ -100,6 +100,56 @@ function isChatImageMessage(message: {
   }
 }
 
+/**
+ * Converts a stored image marker into a lightweight assistant event.
+ * The model doesn't receive image-marker JSON or need to inspect the image.
+ */
+function createChatImageContext(content: string): string {
+  if (!content.startsWith(CHAT_IMAGE_MARKER)) {
+    return "I generated and shared an image in this conversation.";
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(
+      content.slice(CHAT_IMAGE_MARKER.length),
+    );
+
+    if (!parsed || typeof parsed !== "object") {
+      return "I generated and shared an image in this conversation.";
+    }
+
+    const data = parsed as {
+      prompt?: unknown;
+      userRequest?: unknown;
+    };
+
+    const userRequest =
+      typeof data.userRequest === "string"
+        ? data.userRequest.trim().slice(0, MAX_MESSAGE_LENGTH)
+        : "";
+
+    const prompt =
+      typeof data.prompt === "string"
+        ? data.prompt.trim().slice(0, 1800)
+        : "";
+
+    return [
+      "I generated and shared an image in response to the user's request.",
+      userRequest
+        ? `Original request: ${userRequest}`
+        : "",
+      prompt
+        ? `Image direction used: ${prompt}`
+        : "",
+      "The image was successfully saved and shared in this conversation.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  } catch {
+    return "I generated and shared an image in this conversation.";
+  }
+}
+
 function errorResponse(error: unknown) {
   if (error instanceof AuthorizationError) {
     return NextResponse.json(
@@ -177,6 +227,7 @@ function toConversation(messages: IncomingMessage[]): Conversation {
     updatedAt: now,
   };
 }
+
 function toTurns(
   messages: {
     role: "user" | "assistant";
@@ -184,12 +235,23 @@ function toTurns(
     type?: string;
   }[],
 ): ConversationTurn[] {
-  return messages
-    .filter((message) => !isChatImageMessage(message))
-    .map((message) => ({
-      role: message.role,
-      content: message.content,
-    }));
+  return messages.flatMap((message) => {
+    if (!isChatImageMessage(message)) {
+      return [
+        {
+          role: message.role,
+          content: message.content,
+        },
+      ];
+    }
+
+    return [
+      {
+        role: "assistant" as const,
+        content: createChatImageContext(message.content),
+      },
+    ];
+  });
 }
 
 function normalizeMemoryContent(content: string): string {

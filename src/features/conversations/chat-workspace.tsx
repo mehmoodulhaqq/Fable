@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useRouter } from "next/navigation";
@@ -782,10 +783,14 @@ export function ChatWorkspace({
 
   /**
    * Generate an image independently of /api/chat.
-   * The image API saves the image to the user's private Gallery and
-   * stores an image marker in the current conversation.
+   *
+   * The API saves the original /imagine command as a user message,
+   * then saves the generated image marker as an assistant message.
    */
-  async function generateChatImage(prompt: string) {
+  async function generateChatImage(
+    prompt: string,
+    originalCommand: string,
+  ) {
     if (mode !== "auth") {
       setError(
         "Sign in to generate images and save them to your Gallery.",
@@ -829,7 +834,7 @@ export function ChatWorkspace({
         : "Create a landscape image depicting the current scene of this conversation. Use the recent conversation to determine the scene, characters, setting, mood, and actions. Do not include written text in the image.",
     ].filter(Boolean);
 
-    const finalPrompt = contextParts.join("\n\n").slice(0, 800);
+    const finalPrompt = contextParts.join("\n\n").slice(0, 1800);
 
     setSendingState(true);
     setGeneratingImage(true);
@@ -845,6 +850,7 @@ export function ChatWorkspace({
         body: JSON.stringify({
           action: "generate-chat",
           prompt: finalPrompt,
+          userMessage: originalCommand,
           conversationId: conversation.id,
           characterId,
         }),
@@ -870,6 +876,12 @@ export function ChatWorkspace({
       }
 
       const result = payload as {
+        userMessage?: {
+          id?: unknown;
+          role?: unknown;
+          content?: unknown;
+          createdAt?: unknown;
+        };
         message?: {
           id?: unknown;
           role?: unknown;
@@ -884,9 +896,14 @@ export function ChatWorkspace({
         imagePath?: unknown;
       };
 
+      const savedUserMessage = result.userMessage;
       const savedMessage = result.message;
 
       if (
+        !savedUserMessage ||
+        typeof savedUserMessage.id !== "string" ||
+        savedUserMessage.role !== "user" ||
+        typeof savedUserMessage.content !== "string" ||
         !savedMessage ||
         typeof savedMessage.id !== "string" ||
         savedMessage.role !== "assistant" ||
@@ -894,7 +911,7 @@ export function ChatWorkspace({
         typeof result.imagePath !== "string"
       ) {
         throw new Error(
-          "The image service did not return the saved image details.",
+          "The image service did not return the saved conversation messages.",
         );
       }
 
@@ -903,23 +920,26 @@ export function ChatWorkspace({
           ? parseImageMarker(savedMessage.content)
           : null;
 
+      const userDisplayMessage: DisplayMessage = {
+        id: savedUserMessage.id,
+        role: "user",
+        content: savedUserMessage.content,
+        createdAt:
+          typeof savedUserMessage.createdAt === "string"
+            ? savedUserMessage.createdAt
+            : new Date().toISOString(),
+      };
+
       const imageMessage: DisplayMessage = {
         id: savedMessage.id,
         role: "assistant",
-        content:
-          marker?.prompt ??
-          (typeof savedMessage.content === "string"
-            ? savedMessage.content
-            : finalPrompt),
+        content: marker?.prompt ?? "",
         createdAt:
           typeof savedMessage.createdAt === "string"
             ? savedMessage.createdAt
             : new Date().toISOString(),
         kind: "image",
-        prompt:
-          typeof savedMessage.prompt === "string"
-            ? savedMessage.prompt
-            : marker?.prompt || finalPrompt,
+        prompt: marker?.prompt ?? finalPrompt,
         imagePath:
           typeof savedMessage.imagePath === "string"
             ? savedMessage.imagePath
@@ -932,7 +952,12 @@ export function ChatWorkspace({
       }
 
       setMessages((current) => [
-        ...current.filter((item) => item.id !== imageMessage.id),
+        ...current.filter(
+          (item) =>
+            item.id !== userDisplayMessage.id &&
+            item.id !== imageMessage.id,
+        ),
+        userDisplayMessage,
         imageMessage,
       ]);
 
@@ -975,19 +1000,13 @@ export function ChatWorkspace({
     }
 
     const imageCommand = trimmedDraft.match(
-      /^\/(image|imagine)(?:\s+([\s\S]*))?$/i,
+      /^\/imagine(?:\s+([\s\S]*))?$/i,
     );
 
     if (imageCommand) {
-      const command = imageCommand[1].toLowerCase();
-      const prompt = imageCommand[2]?.trim() ?? "";
+      const prompt = imageCommand[1]?.trim() ?? "";
 
-      if (!prompt && command === "image") {
-        setError("Add a prompt after /image.");
-        return;
-      }
-
-      void generateChatImage(prompt);
+      void generateChatImage(prompt, trimmedDraft);
       return;
     }
 
@@ -1331,7 +1350,7 @@ export function ChatWorkspace({
                     </span>
 
                     {isImage ? (
-                      <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-border/70 bg-surface/70 shadow-lg">
+                      <div className="w-full max-w-3xl overflow-hidden rounded-2xl border border-border/70 bg-surface/70 shadow-xl shadow-black/20">
                         {message.imageUrl ? (
                           <a
                             href={message.imageUrl}
@@ -1339,25 +1358,22 @@ export function ChatWorkspace({
                             rel="noopener noreferrer"
                             aria-label="Open generated image in a new tab"
                             title="Open image"
-                            className="block cursor-zoom-in"
+                            className="group block cursor-zoom-in"
                           >
                             <img
                               src={message.imageUrl}
-                              alt={message.prompt || "Generated image"}
-                              className="block h-auto max-h-[720px] w-full object-contain"
+                              alt="Image generated by the character"
+                              className="block aspect-[4/3] h-auto max-h-[720px] w-full object-cover transition duration-500 group-hover:scale-[1.01]"
                               loading="lazy"
                             />
                           </a>
                         ) : (
-                          <div className="flex aspect-square w-full items-center justify-center bg-surface text-sm text-muted">
-                            Loading generated image…
+                          <div className="flex aspect-[4/3] w-full items-center justify-center bg-surface text-sm text-muted">
+                            <span className="flex items-center gap-3">
+                              <span className="size-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                              Loading generated image…
+                            </span>
                           </div>
-                        )}
-
-                        {message.prompt && (
-                          <p className="border-t border-border/60 px-4 py-3 text-sm leading-6 text-muted">
-                            {message.prompt}
-                          </p>
                         )}
                       </div>
                     ) : (
@@ -1566,9 +1582,8 @@ export function ChatWorkspace({
           </form>
 
           <p className="mt-2 text-center text-[10px] text-muted/70">
-            Use <span className="font-medium">/image</span> or{" "}
-            <span className="font-medium">/imagine</span> followed by a
-            prompt to generate an image.
+            Use <span className="font-medium">/imagine</span> followed by a
+            prompt to generate a landscape image.
           </p>
         </div>
       </footer>
