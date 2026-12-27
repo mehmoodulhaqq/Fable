@@ -1,6 +1,9 @@
 
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
+import { useState } from "react";
 
 import { cn, getInitials } from "@/lib/utils";
 import type { CharacterProfile } from "@/server/services/character-service";
@@ -27,6 +30,24 @@ function gradientFor(id: string): string {
   return heroGradients[hash];
 }
 
+function isSupabaseStorageImage(src?: string | null): boolean {
+  if (!src || !process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    return false;
+  }
+
+  try {
+    const imageUrl = new URL(src);
+    const supabaseUrl = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL);
+
+    return (
+      imageUrl.origin === supabaseUrl.origin &&
+      imageUrl.pathname.startsWith("/storage/v1/object/")
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function CharacterProfileView({
   character,
   isOwner,
@@ -34,7 +55,10 @@ export function CharacterProfileView({
   character: CharacterProfile;
   isOwner: boolean;
 }) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
   const chatHref = `/characters/${character.id}/chat`;
+  const showImage = Boolean(character.avatarUrl) && failedSrc !== character.avatarUrl;
 
   return (
     <article className="mx-auto grid w-full max-w-5xl gap-8">
@@ -57,14 +81,15 @@ export function CharacterProfileView({
           {/* Portrait */}
           <div className="relative mx-auto w-full max-w-sm p-5 md:max-w-none md:p-7">
             <div className="relative aspect-[4/5] overflow-hidden rounded-2xl border border-white/15 bg-slate-950/50 shadow-[0_20px_70px_rgba(0,0,0,0.4)]">
-              {character.avatarUrl ? (
+              {showImage ? (
                 <Image
-                  src={character.avatarUrl}
+                  src={character.avatarUrl!}
                   alt={character.name}
                   fill
                   sizes="(min-width: 768px) 360px, 90vw"
-                  unoptimized
+                  unoptimized={!isSupabaseStorageImage(character.avatarUrl)}
                   priority
+                  onError={() => setFailedSrc(character.avatarUrl)}
                   className="object-cover"
                 />
               ) : (
