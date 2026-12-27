@@ -845,6 +845,18 @@ export function ChatWorkspace({
     }
   }
 
+  // Keep the opening character interface visible until the user
+  // sends their first message, even while the greeting is streaming.
+  const hasUserMessages = messages.some(
+    (message) => message.role === "user",
+  );
+
+  // Don't render an empty assistant bubble while its response streams.
+  const visibleMessages = messages.filter(
+    (message) =>
+      message.role === "user" || message.content.trim().length > 0,
+  );
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       {/* Background decoration */}
@@ -860,8 +872,8 @@ export function ChatWorkspace({
 
       {/* Conversation */}
       <main className="relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth px-4 pb-8 pt-4 sm:px-8 sm:pt-6 lg:px-12">
-        {messages.length === 0 ? (
-          <section className="mx-auto flex min-h-full w-full max-w-4xl flex-col items-center justify-center py-12 text-center">
+        {!hasUserMessages && (
+          <section className="mx-auto flex w-full max-w-4xl flex-col items-center justify-center py-12 text-center">
             <div className="relative">
               <div className="absolute -inset-12 rounded-full bg-primary/15 blur-[70px]" />
               <div className="absolute -inset-5 rounded-full border border-primary/10" />
@@ -892,21 +904,22 @@ export function ChatWorkspace({
                 ? `${characterName} is preparing a greeting…`
                 : "Start a conversation and see where it takes you."}
             </p>
-
-            {sending && (
-              <div className="mt-6">
-                <ThinkingIndicator name={characterName} />
-              </div>
-            )}
           </section>
-        ) : (
+        )}
+
+        {visibleMessages.length > 0 && (
           <div
             className="mx-auto flex w-full max-w-5xl flex-col gap-10 pb-8 sm:gap-12 lg:gap-14"
             aria-live="polite"
           >
-            <h1 className="sr-only">Chat with {characterName}</h1>
+            {hasUserMessages && (
+              <h1 className="sr-only">Chat with {characterName}</h1>
+            )}
 
-            {messages.map((message, index) => {
+            {visibleMessages.map((message) => {
+              const index = messages.findIndex(
+                (item) => item.id === message.id,
+              );
               const isUser = message.role === "user";
 
               return (
@@ -1012,22 +1025,22 @@ export function ChatWorkspace({
                 </article>
               );
             })}
-
-            {sending && (
-              <div className="flex items-start gap-3 sm:gap-5">
-                <div className="hidden shrink-0 sm:block">
-                  <Avatar src={characterAvatarUrl} alt="" size="md" />
-                </div>
-
-                <div className="pt-1">
-                  <ThinkingIndicator name={characterName} />
-                </div>
-              </div>
-            )}
-
-            <div ref={bottomRef} />
           </div>
         )}
+
+        {sending && (
+          <div className="mx-auto flex w-full max-w-5xl items-start gap-3 pb-8 sm:gap-5">
+            <div className="hidden shrink-0 sm:block">
+              <Avatar src={characterAvatarUrl} alt="" size="md" />
+            </div>
+
+            <div className="pt-1">
+              <ThinkingIndicator name={characterName} />
+            </div>
+          </div>
+        )}
+
+        <div ref={bottomRef} />
       </main>
 
       {/* Status and error messages */}

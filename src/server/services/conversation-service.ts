@@ -296,8 +296,8 @@ export async function getConversation(
 }
 
 /**
- * Returns an existing conversation for the character or creates
- * an empty one when none exists.
+ * Returns the most recently updated conversation for the character,
+ * or creates an empty one when none exists.
  *
  * Opening greetings are generated separately by the chat API.
  */
@@ -313,7 +313,9 @@ export async function ensureConversationForCharacter(
     .select("id")
     .eq("creator_id", userId)
     .eq("character_id", characterId)
-    .order("started_at", { ascending: true })
+    .order("updated_at", { ascending: false })
+    .order("started_at", { ascending: false })
+    .order("id", { ascending: false })
     .limit(1)
     .maybeSingle();
 

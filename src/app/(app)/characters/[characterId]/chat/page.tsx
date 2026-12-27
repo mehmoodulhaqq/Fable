@@ -1,8 +1,10 @@
 
 import type { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 
+import { ChatWorkspace } from "@/features/conversations/chat-workspace";
 import { GuestChatStart } from "@/features/conversations/guest-chat-client";
+import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/server/security/authorization";
 import { getCharacterProfile } from "@/server/services/character-service";
 import { ensureConversationForCharacter } from "@/server/services/conversation-service";
@@ -36,17 +38,33 @@ export default async function StartChatPage({
   }
 
   if (user) {
-    const conversation = await ensureConversationForCharacter(
-      user.id,
-      characterId,
-    );
+    // The conversation and profile are independent requests.
+    const [conversation, profileResult] = await Promise.all([
+      ensureConversationForCharacter(user.id, characterId),
+      (async () => {
+        const supabase = await createClient();
 
-    const queryString = prompt.trim()
-      ? `?prompt=${encodeURIComponent(prompt)}`
-      : "";
+        return supabase
+          .from("profiles")
+          .select("avatar_url")
+          .eq("id", user.id)
+          .maybeSingle();
+      })(),
+    ]);
 
-    redirect(
-      `/characters/${encodeURIComponent(characterId)}/chat/${encodeURIComponent(conversation.id)}${queryString}`,
+    return (
+      <ChatWorkspace
+        key={conversation.id}
+        conversation={conversation}
+        characterId={characterId}
+        characterName={character.name}
+        characterAvatarUrl={character.avatarUrl}
+        characterTagline={character.tagline}
+        starters={character.greetings}
+        userAvatarUrl={profileResult.data?.avatar_url ?? null}
+        initialDraft={prompt}
+        mode="auth"
+      />
     );
   }
 

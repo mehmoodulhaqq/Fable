@@ -77,7 +77,7 @@ export function ChatsListClient({ chats }: ChatsListClientProps) {
           }}
         >
           <Link
-            href={`/characters/${chat.characterId}/history`}
+            href={`/characters/${encodeURIComponent(chat.characterId)}/chat`}
             onClick={(event) => {
               if (suppressNextClick.current) {
                 event.preventDefault();

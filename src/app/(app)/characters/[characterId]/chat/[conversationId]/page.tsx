@@ -55,21 +55,23 @@ export default async function ChatPage({
     );
   }
 
-  const conversation = await getConversation(user.id, conversationId);
+  // Load the conversation and profile simultaneously.
+  const [conversation, profileResult] = await Promise.all([
+    getConversation(user.id, conversationId),
+    (async () => {
+      const supabase = await createClient();
+
+      return supabase
+        .from("profiles")
+        .select("avatar_url")
+        .eq("id", user.id)
+        .maybeSingle();
+    })(),
+  ]);
 
   if (!conversation || conversation.characterId !== characterId) {
     notFound();
   }
-
-  const supabase = await createClient();
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("avatar_url")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  const userAvatarUrl = profile?.avatar_url ?? null;
 
   return (
     <ChatWorkspace
@@ -80,7 +82,7 @@ export default async function ChatPage({
       characterAvatarUrl={character.avatarUrl}
       characterTagline={character.tagline}
       starters={character.greetings}
-      userAvatarUrl={userAvatarUrl}
+      userAvatarUrl={profileResult.data?.avatar_url ?? null}
       initialDraft={initialDraft}
       mode="auth"
     />
