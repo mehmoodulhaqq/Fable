@@ -1,11 +1,18 @@
 
 import { createClient } from "@/lib/supabase/server";
+import { generateSignedUrls } from "@/server/services/media-service";
+
+const IMAGE_MESSAGE_TYPE = "fable-image";
 
 export interface ConversationMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   createdAt: string;
+  type?: "text" | "image";
+  imagePath?: string;
+  imageUrl?: string;
+  prompt?: string;
 }
 
 export interface Conversation {
@@ -49,18 +56,111 @@ interface ConversationSummaryRow {
   latest_message: string | null;
 }
 
+interface StoredImageMessage {
+  type: typeof IMAGE_MESSAGE_TYPE;
+  imagePath: string;
+  prompt: string;
+}
+
+function parseStoredImageMessage(
+  content: string,
+): StoredImageMessage | null {
+  try {
+    const parsed: unknown = JSON.parse(content);
+
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      !("type" in parsed) ||
+      !("imagePath" in parsed) ||
+      !("prompt" in parsed)
+    ) {
+      return null;
+    }
+
+    const value = parsed as Record<string, unknown>;
+
+    if (
+      value.type !== IMAGE_MESSAGE_TYPE ||
+      typeof value.imagePath !== "string" ||
+      !value.imagePath.trim() ||
+      typeof value.prompt !== "string"
+    ) {
+      return null;
+    }
+
+    return {
+      type: IMAGE_MESSAGE_TYPE,
+      imagePath: value.imagePath,
+      prompt: value.prompt,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function mapMessage(row: {
   id: string;
   role: string;
   content: string;
   created_at: string;
 }): ConversationMessage {
+  const imageMessage = parseStoredImageMessage(row.content);
+
+  if (imageMessage) {
+    return {
+      id: row.id,
+      role: row.role as "user" | "assistant",
+      content: imageMessage.prompt,
+      createdAt: row.created_at,
+      type: "image",
+      imagePath: imageMessage.imagePath,
+      prompt: imageMessage.prompt,
+    };
+  }
+
   return {
     id: row.id,
     role: row.role as "user" | "assistant",
     content: row.content,
     createdAt: row.created_at,
+    type: "text",
   };
+}
+
+/**
+ * Generates fresh signed URLs for image messages.
+ * The permanent object paths remain stored in the database.
+ */
+async function attachImageUrls(
+  messages: ConversationMessage[],
+): Promise<ConversationMessage[]> {
+  const imageMessages = messages.filter(
+    (message) => message.type === "image" && message.imagePath,
+  );
+
+  if (imageMessages.length === 0) {
+    return messages;
+  }
+
+  const paths = imageMessages.map((message) => message.imagePath!);
+  const signedUrls = await generateSignedUrls(paths);
+
+  let imageIndex = 0;
+
+  return messages.map((message) => {
+    if (message.type !== "image" || !message.imagePath) {
+      return message;
+    }
+
+    const imageUrl = signedUrls[imageIndex];
+    imageIndex += 1;
+
+    return {
+      ...message,
+      imageUrl,
+    };
+  });
 }
 
 function mapConversationSummary(
@@ -225,13 +325,20 @@ async function loadFullConversationList(
     }
   }
 
-  return conversations.map((conversation) => ({
+  const result = conversations.map((conversation) => ({
     id: conversation.id,
     characterId: conversation.character_id,
     startedAt: conversation.started_at,
     updatedAt: conversation.updated_at,
     messages: messagesByConversation.get(conversation.id) ?? [],
   }));
+
+  return Promise.all(
+    result.map(async (conversation) => ({
+      ...conversation,
+      messages: await attachImageUrls(conversation.messages),
+    })),
+  );
 }
 
 export async function listConversationsForUser(
@@ -279,12 +386,14 @@ async function loadConversation(
     throw messagesError;
   }
 
+  const mappedMessages = (messages ?? []).map(mapMessage);
+
   return {
     id: conversation.id,
     characterId: conversation.character_id,
     startedAt: conversation.started_at,
     updatedAt: conversation.updated_at,
-    messages: (messages ?? []).map(mapMessage),
+    messages: await attachImageUrls(mappedMessages),
   };
 }
 
@@ -360,9 +469,7 @@ export async function createConversationForCharacter(
     throw error ?? new Error("Could not create the conversation.");
   }
 
-  const conversation = mapConversationRow(created);
-
-  return conversation;
+  return mapConversationRow(created);
 }
 
 /**
@@ -418,6 +525,60 @@ export async function addAssistantMessage(
   }
 
   return mapMessage(data);
+}
+
+/**
+ * Saves a generated image as an assistant message.
+ * The permanent Gallery object path is stored in the existing content column.
+ */
+export async function addImageMessage(
+  userId: string,
+  conversationId: string,
+  prompt: string,
+  imagePath: string,
+): Promise<ConversationMessage> {
+  const supabase = await createClient();
+
+  // Confirm ownership before inserting an image into the conversation.
+  const { data: conversation, error: conversationError } = await supabase
+    .from("conversations")
+    .select("id")
+    .eq("id", conversationId)
+    .eq("creator_id", userId)
+    .maybeSingle();
+
+  if (conversationError) {
+    throw conversationError;
+  }
+
+  if (!conversation) {
+    throw new Error("Could not load the conversation.");
+  }
+
+  const storedContent: StoredImageMessage = {
+    type: IMAGE_MESSAGE_TYPE,
+    imagePath,
+    prompt: prompt.trim(),
+  };
+
+  const { data, error } = await supabase
+    .from("conversation_messages")
+    .insert({
+      conversation_id: conversationId,
+      role: "assistant",
+      content: JSON.stringify(storedContent),
+    })
+    .select("id, role, content, created_at")
+    .single();
+
+  if (error || !data) {
+    throw error ?? new Error("Could not save the image message.");
+  }
+
+  const message = mapMessage(data);
+  const [messageWithUrl] = await attachImageUrls([message]);
+
+  return messageWithUrl ?? message;
 }
 
 export async function truncateConversationAfter(

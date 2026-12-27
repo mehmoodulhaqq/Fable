@@ -72,31 +72,52 @@ export async function getGalleryItem(
   };
 }
 
+export async function addGalleryItems(
+  userId: string,
+  imageUrls: string[],
+): Promise<GalleryItem[]> {
+  if (imageUrls.length === 0) {
+    return [];
+  }
+
+  const supabase = await createClient();
+
+  const imagePaths = imageUrls.map(getGalleryObjectPath);
+
+  const { data, error } = await supabase
+    .from("gallery_items")
+    .insert(
+      imagePaths.map((imagePath) => ({
+        user_id: userId,
+        image_url: imagePath,
+      })),
+    )
+    .select("id, image_url, created_at");
+
+  if (error || !data) {
+    throw error ?? new Error("Could not save images to the gallery.");
+  }
+
+  const signedUrls = await generateSignedUrls(
+    data.map((item) => item.image_url),
+  );
+
+  return data.map((item, index) => ({
+    id: item.id,
+    imageUrl: signedUrls[index],
+    createdAt: item.created_at,
+  }));
+}
+
 export async function addGalleryItem(
   userId: string,
   imageUrl: string,
 ): Promise<GalleryItem> {
-  const supabase = await createClient();
+  const [item] = await addGalleryItems(userId, [imageUrl]);
 
-  // Store the object path, not the temporary signed URL.
-  const imagePath = getGalleryObjectPath(imageUrl);
-
-  const { data, error } = await supabase
-    .from("gallery_items")
-    .insert({
-      user_id: userId,
-      image_url: imagePath,
-    })
-    .select("id, image_url, created_at")
-    .single();
-
-  if (error || !data) {
-    throw error ?? new Error("Could not save the image to the gallery.");
+  if (!item) {
+    throw new Error("Could not save the image to the gallery.");
   }
 
-  return {
-    id: data.id,
-    imageUrl: await generateSignedUrl(data.image_url),
-    createdAt: data.created_at,
-  };
+  return item;
 }

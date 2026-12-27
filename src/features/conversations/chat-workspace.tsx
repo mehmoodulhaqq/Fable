@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useRouter } from "next/navigation";
@@ -29,6 +28,10 @@ interface DisplayMessage {
   role: "user" | "assistant";
   content: string;
   createdAt: string;
+  kind?: "image";
+  prompt?: string;
+  imageUrl?: string;
+  imagePath?: string;
 }
 
 type Rating = "like" | "dislike";
@@ -43,6 +46,7 @@ type IconName =
   | "sparkle";
 
 const CHAT_STYLE_KEY = "fable.chat.style";
+const CHAT_IMAGE_MARKER = "fable-image:";
 
 function getSelectedChatStyle(): ChatStyle | undefined {
   if (typeof window === "undefined") {
@@ -71,6 +75,73 @@ function getSelectedChatStyle(): ChatStyle | undefined {
 
 function createId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID()}`;
+}
+
+function parseImageMarker(
+  content: string,
+): { prompt: string; imagePath: string } | null {
+  if (!content.startsWith(CHAT_IMAGE_MARKER)) {
+    return null;
+  }
+
+  try {
+    const value: unknown = JSON.parse(
+      content.slice(CHAT_IMAGE_MARKER.length),
+    );
+
+    if (!value || typeof value !== "object") {
+      return null;
+    }
+
+    const data = value as {
+      prompt?: unknown;
+      path?: unknown;
+      imagePath?: unknown;
+    };
+
+    const imagePath =
+      typeof data.path === "string"
+        ? data.path
+        : typeof data.imagePath === "string"
+          ? data.imagePath
+          : "";
+
+    if (!imagePath) {
+      return null;
+    }
+
+    return {
+      prompt:
+        typeof data.prompt === "string" ? data.prompt : "",
+      imagePath,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function toDisplayMessages(
+  sourceMessages: Array<{
+    id: string;
+    role: "user" | "assistant";
+    content: string;
+    createdAt: string;
+  }>,
+): DisplayMessage[] {
+  return sourceMessages.map((message) => {
+    const image = parseImageMarker(message.content);
+
+    if (!image) {
+      return message;
+    }
+
+    return {
+      ...message,
+      kind: "image",
+      prompt: image.prompt,
+      imagePath: image.imagePath,
+    };
+  });
 }
 
 function Icon({
@@ -173,12 +244,14 @@ export function ChatWorkspace({
   const sendingRef = useRef(false);
   const creatingConversationRef = useRef(false);
   const greetingStartedRef = useRef(false);
+  const resolvingImagesRef = useRef(new Set<string>());
 
   const [messages, setMessages] = useState<DisplayMessage[]>(
-    conversation.messages,
+    () => toDisplayMessages(conversation.messages),
   );
   const [draft, setDraft] = useState(initialDraft.slice(0, 4000));
   const [sending, setSending] = useState(false);
+  const [generatingImage, setGeneratingImage] = useState(false);
   const [creatingConversation, setCreatingConversation] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ratings, setRatings] = useState<Record<string, Rating>>({});
@@ -207,7 +280,7 @@ export function ChatWorkspace({
     activeConversationIdRef.current = conversation.id;
     greetingStartedRef.current = false;
 
-    setMessages(conversation.messages);
+    setMessages(toDisplayMessages(conversation.messages));
     setDraft(initialDraft.slice(0, 4000));
     setError(null);
     setRatings({});
@@ -216,6 +289,89 @@ export function ChatWorkspace({
     setDeleteError(null);
     setConfirmDelete(false);
   }, [conversation.id, conversation.messages, initialDraft]);
+
+  // Resolve fresh signed URLs for saved Gallery images when a chat opens.
+  // The database stores the private storage path, not an expiring URL.
+  useEffect(() => {
+    if (mode !== "auth") {
+      return;
+    }
+
+    const unresolvedMessages = messages.filter(
+      (message) =>
+        message.kind === "image" &&
+        message.imagePath &&
+        !message.imageUrl,
+    );
+
+    for (const message of unresolvedMessages) {
+      const imagePath = message.imagePath!;
+
+      const requestKey = `${conversation.id}:${imagePath}`;
+
+      if (resolvingImagesRef.current.has(requestKey)) {
+        continue;
+      }
+
+      resolvingImagesRef.current.add(requestKey);
+
+      void fetch("/api/images", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: "resolve-chat",
+          conversationId: conversation.id,
+          imagePath,
+        }),
+      })
+        .then(async (response) => {
+          const payload: unknown = await response
+            .json()
+            .catch(() => null);
+
+          if (!response.ok) {
+            const serverError =
+              payload && typeof payload === "object"
+                ? (payload as { error?: unknown }).error
+                : undefined;
+
+            throw new Error(
+              typeof serverError === "string"
+                ? serverError
+                : "Could not load the generated image.",
+            );
+          }
+
+          const imageUrl =
+            payload && typeof payload === "object"
+              ? (payload as { imageUrl?: unknown }).imageUrl
+              : undefined;
+
+          if (typeof imageUrl !== "string" || !imageUrl) {
+            throw new Error("The server did not return an image URL.");
+          }
+
+          if (
+            activeConversationIdRef.current !== conversation.id
+          ) {
+            return;
+          }
+
+          setMessages((current) =>
+            current.map((item) =>
+              item.id === message.id
+                ? { ...item, imageUrl }
+                : item,
+            ),
+          );
+        })
+        .catch((failure: unknown) => {
+          console.error("Could not resolve saved chat image", failure);
+        });
+    }
+  }, [conversation.id, messages, mode]);
 
   // Scroll to the latest message.
   useEffect(() => {
@@ -386,7 +542,7 @@ export function ChatWorkspace({
   function updateFromCompletedConversation(
     next: Conversation | GuestConversation,
   ) {
-    setMessages(next.messages);
+    setMessages(toDisplayMessages(next.messages));
 
     setRatings((current) =>
       Object.fromEntries(
@@ -427,7 +583,8 @@ export function ChatWorkspace({
       const retryIndex = messages.findIndex(
         (message) =>
           message.id === retryMessageId &&
-          message.role === "assistant",
+          message.role === "assistant" &&
+          message.kind !== "image",
       );
 
       if (retryIndex < 0) {
@@ -527,6 +684,7 @@ export function ChatWorkspace({
     }
 
     setSendingState(true);
+    setGeneratingImage(false);
     setError(null);
     setCopyError(null);
 
@@ -608,6 +766,151 @@ export function ChatWorkspace({
     }
   }
 
+  /**
+   * Generate an image independently of /api/chat.
+   * The image API saves the image to the user's private Gallery and
+   * stores an image marker in the current conversation.
+   */
+  async function generateChatImage(prompt: string) {
+    const trimmedPrompt = prompt.trim();
+
+    if (!trimmedPrompt) {
+      setError("Add a prompt after /image.");
+      return;
+    }
+
+    if (mode !== "auth") {
+      setError(
+        "Sign in to generate images and save them to your Gallery.",
+      );
+      return;
+    }
+
+    if (
+      sendingRef.current ||
+      creatingConversationRef.current
+    ) {
+      return;
+    }
+
+    setSendingState(true);
+    setGeneratingImage(true);
+    setError(null);
+    setCopyError(null);
+
+    try {
+      const response = await fetch("/api/images", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: "generate-chat",
+          prompt: trimmedPrompt,
+          conversationId: conversation.id,
+          characterId,
+        }),
+      });
+
+      const payload: unknown = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        const serverError =
+          payload && typeof payload === "object"
+            ? (payload as { error?: unknown }).error
+            : undefined;
+
+        throw new Error(
+          typeof serverError === "string"
+            ? serverError
+            : "Could not generate the image. Try again.",
+        );
+      }
+
+      if (!payload || typeof payload !== "object") {
+        throw new Error("The image service returned an invalid response.");
+      }
+
+      const result = payload as {
+        message?: unknown;
+        imageUrl?: unknown;
+        imagePath?: unknown;
+      };
+
+      if (
+        !result.message ||
+        typeof result.message !== "object" ||
+        typeof result.imageUrl !== "string" ||
+        typeof result.imagePath !== "string"
+      ) {
+        throw new Error(
+          "The image service did not return the saved image details.",
+        );
+      }
+
+      const savedMessage = result.message as {
+        id?: unknown;
+        role?: unknown;
+        content?: unknown;
+        createdAt?: unknown;
+      };
+
+      if (
+        typeof savedMessage.id !== "string" ||
+        savedMessage.role !== "assistant" ||
+        typeof savedMessage.content !== "string"
+      ) {
+        throw new Error(
+          "The image service did not return a valid conversation message.",
+        );
+      }
+
+      const marker = parseImageMarker(savedMessage.content);
+
+      if (!marker) {
+        throw new Error(
+          "The saved image message could not be read.",
+        );
+      }
+
+      const imageMessage: DisplayMessage = {
+        id: savedMessage.id,
+        role: "assistant",
+        content: savedMessage.content,
+        createdAt:
+          typeof savedMessage.createdAt === "string"
+            ? savedMessage.createdAt
+            : new Date().toISOString(),
+        kind: "image",
+        prompt: marker.prompt || trimmedPrompt,
+        imagePath: result.imagePath,
+        imageUrl: result.imageUrl,
+      };
+
+      if (
+        activeConversationIdRef.current !== conversation.id
+      ) {
+        return;
+      }
+
+      setMessages((current) => [
+        ...current.filter((item) => item.id !== imageMessage.id),
+        imageMessage,
+      ]);
+
+      setDraft("");
+    } catch (failure) {
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Could not generate the image. Check your connection and try again.",
+      );
+    } finally {
+      setGeneratingImage(false);
+      setSendingState(false);
+    }
+  }
+
   // A new empty conversation automatically receives its opening greeting.
   // The server must make this operation safe against duplicate initialization.
   useEffect(() => {
@@ -626,13 +929,43 @@ export function ChatWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversation.id, messages.length]);
 
+  function submitDraft() {
+    const trimmedDraft = draft.trim();
+
+    if (!trimmedDraft || sendingRef.current) {
+      return;
+    }
+
+    const imageCommand = trimmedDraft.match(
+      /^\/(?:image|imagine)(?:\s+([\s\S]*))?$/i,
+    );
+
+    if (imageCommand) {
+      const prompt = imageCommand[1]?.trim();
+
+      if (!prompt) {
+        setError("Add a prompt after /image.");
+        return;
+      }
+
+      void generateChatImage(prompt);
+      return;
+    }
+
+    void sendMessage(trimmedDraft);
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void sendMessage(draft);
+    submitDraft();
   }
 
   function handleRetry(message: DisplayMessage, index: number) {
-    if (message.role !== "assistant" || sendingRef.current) {
+    if (
+      message.role !== "assistant" ||
+      message.kind === "image" ||
+      sendingRef.current
+    ) {
       return;
     }
 
@@ -672,6 +1005,10 @@ export function ChatWorkspace({
   }
 
   async function handleCopy(message: DisplayMessage) {
+    if (message.kind === "image") {
+      return;
+    }
+
     try {
       await navigator.clipboard.writeText(message.content);
       setCopied(message.id);
@@ -846,15 +1183,18 @@ export function ChatWorkspace({
   }
 
   // Keep the opening character interface visible until the user
-  // sends their first message, even while the greeting is streaming.
+  // sends their first message or generates their first image.
   const hasUserMessages = messages.some(
-    (message) => message.role === "user",
+    (message) =>
+      message.role === "user" || message.kind === "image",
   );
 
   // Don't render an empty assistant bubble while its response streams.
   const visibleMessages = messages.filter(
     (message) =>
-      message.role === "user" || message.content.trim().length > 0,
+      message.role === "user" ||
+      message.kind === "image" ||
+      message.content.trim().length > 0,
   );
 
   return (
@@ -901,7 +1241,9 @@ export function ChatWorkspace({
 
             <p className="mt-2 max-w-lg text-sm leading-7 text-muted">
               {sending
-                ? `${characterName} is preparing a greeting…`
+                ? generatingImage
+                  ? "Creating your image…"
+                  : `${characterName} is preparing a greeting…`
                 : "Start a conversation and see where it takes you."}
             </p>
           </section>
@@ -921,6 +1263,7 @@ export function ChatWorkspace({
                 (item) => item.id === message.id,
               );
               const isUser = message.role === "user";
+              const isImage = message.kind === "image";
 
               return (
                 <article
@@ -948,18 +1291,41 @@ export function ChatWorkspace({
                       {isUser ? "You" : characterName}
                     </span>
 
-                    <div
-                      className={cn(
-                        "break-words text-[15px] leading-7 sm:text-base sm:leading-8",
-                        isUser
-                          ? "rounded-[1.6rem] rounded-tr-md border border-primary/20 bg-primary px-5 py-3.5 text-primary-contrast shadow-lg shadow-primary/10 sm:px-6 sm:py-4"
-                          : "w-full whitespace-pre-wrap text-foreground",
-                      )}
-                    >
-                      {message.content}
-                    </div>
+                    {isImage ? (
+                      <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-border/70 bg-surface/70 shadow-lg">
+                        {message.imageUrl ? (
+                          <img
+                            src={message.imageUrl}
+                            alt={message.prompt || "Generated image"}
+                            className="block h-auto max-h-[720px] w-full object-contain"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="flex aspect-square w-full items-center justify-center bg-surface text-sm text-muted">
+                            Loading generated image…
+                          </div>
+                        )}
 
-                    {!isUser && (
+                        {message.prompt && (
+                          <p className="border-t border-border/60 px-4 py-3 text-sm leading-6 text-muted">
+                            {message.prompt}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div
+                        className={cn(
+                          "break-words text-[15px] leading-7 sm:text-base sm:leading-8",
+                          isUser
+                            ? "rounded-[1.6rem] rounded-tr-md border border-primary/20 bg-primary px-5 py-3.5 text-primary-contrast shadow-lg shadow-primary/10 sm:px-6 sm:py-4"
+                            : "w-full whitespace-pre-wrap text-foreground",
+                        )}
+                      >
+                        {message.content}
+                      </div>
+                    )}
+
+                    {!isUser && !isImage && (
                       <div className="flex flex-wrap items-center gap-1 pt-1 text-muted">
                         <button
                           type="button"
@@ -1035,7 +1401,16 @@ export function ChatWorkspace({
             </div>
 
             <div className="pt-1">
-              <ThinkingIndicator name={characterName} />
+              {generatingImage ? (
+                <div className="flex items-center gap-3 py-3" role="status">
+                  <span className="size-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                  <span className="text-sm text-muted">
+                    Generating your image…
+                  </span>
+                </div>
+              ) : (
+                <ThinkingIndicator name={characterName} />
+              )}
             </div>
           </div>
         )}
@@ -1102,7 +1477,7 @@ export function ChatWorkspace({
                     event.preventDefault();
 
                     if (draft.trim() && !sendingRef.current) {
-                      void sendMessage(draft);
+                      submitDraft();
                     }
                   }
                 }}
@@ -1122,7 +1497,13 @@ export function ChatWorkspace({
                 "disabled:opacity-100",
                 sending && "cursor-wait",
               )}
-              aria-label={sending ? "Sending message" : "Send message"}
+              aria-label={
+                generatingImage
+                  ? "Generating image"
+                  : sending
+                    ? "Sending message"
+                    : "Send message"
+              }
               aria-busy={sending}
             >
               {sending ? (
@@ -1137,7 +1518,9 @@ export function ChatWorkspace({
           </form>
 
           <p className="mt-2 text-center text-[10px] text-muted/70">
-            AI characters can make mistakes.
+            Use <span className="font-medium">/image</span> or{" "}
+            <span className="font-medium">/imagine</span> followed by a
+            prompt to generate an image.
           </p>
         </div>
       </footer>

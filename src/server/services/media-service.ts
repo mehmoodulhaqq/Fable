@@ -90,6 +90,7 @@ async function uploadImageBuffer(
   buffer: Buffer,
   mimeType: string,
   bucket: keyof typeof BUCKETS,
+  returnObjectPath = false,
 ): Promise<string> {
   if (!isSupabaseConfigured()) {
     throw new MediaError("Image storage is not configured yet.", 503);
@@ -124,6 +125,11 @@ async function uploadImageBuffer(
   if (error) {
     console.error(`Could not upload image to ${bucketName}`, error);
     throw new MediaError("Could not save the image.", 503);
+  }
+
+  // Chat messages store the permanent object path, not an expiring URL.
+  if (bucket === "gallery" && returnObjectPath) {
+    return path;
   }
 
   if (bucket === "gallery") {
@@ -234,6 +240,36 @@ export async function uploadGeneratedCharacterImage(
   const buffer = Buffer.from(base64, "base64");
 
   return uploadImageBuffer(userId, buffer, mimeType, "character");
+}
+
+export async function uploadGeneratedGalleryImage(
+  userId: string,
+  base64: string,
+  mimeType: string,
+): Promise<string> {
+  const buffer = Buffer.from(base64, "base64");
+
+  return uploadImageBuffer(userId, buffer, mimeType, "gallery");
+}
+
+/**
+ * Uploads a generated chat image and returns its permanent private
+ * Gallery object path. Use this path when saving the conversation message.
+ */
+export async function uploadGeneratedGalleryImagePath(
+  userId: string,
+  base64: string,
+  mimeType: string,
+): Promise<string> {
+  const buffer = Buffer.from(base64, "base64");
+
+  return uploadImageBuffer(
+    userId,
+    buffer,
+    mimeType,
+    "gallery",
+    true,
+  );
 }
 
 /** Upload for guests - no Supabase Auth required.

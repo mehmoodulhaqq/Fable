@@ -2,7 +2,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { EmptyState } from "@/components/feedback-states";
 
@@ -13,39 +13,66 @@ export interface ImagineImageOption {
   mimeType: string;
 }
 
+type SaveStatus = "saving" | "saved" | "error";
+
 export function ImagineImageActions({
   images,
 }: {
   images: ImagineImageOption[];
 }) {
-  const [saved, setSaved] = useState<Record<string, string>>({});
-  const [saving, setSaving] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [statuses, setStatuses] = useState<Record<string, SaveStatus>>({});
+  const [errors, setErrors] = useState<string | null>(null);
+  const attemptedImages = useRef(new Set<string>());
 
-  async function handleSave(image: ImagineImageOption) {
-    if (saving) return;
+  async function saveImage(image: ImagineImageOption) {
+    if (attemptedImages.current.has(image.url)) return;
 
-    setSaving(image.url);
-    setError(null);
+    attemptedImages.current.add(image.url);
+
+    setStatuses((current) => ({
+      ...current,
+      [image.url]: "saving",
+    }));
 
     try {
-      const base64 = image.url.slice(image.url.indexOf(",") + 1);
+      const separatorIndex = image.url.indexOf(",");
 
-      const result = await saveGeneratedImage({
+      if (separatorIndex === -1) {
+        throw new Error("Invalid generated image.");
+      }
+
+      const base64 = image.url.slice(separatorIndex + 1);
+
+      await saveGeneratedImage({
         image: base64,
         mimeType: image.mimeType,
       });
 
-      setSaved((current) => ({
+      setStatuses((current) => ({
         ...current,
-        [image.url]: result.url,
+        [image.url]: "saved",
       }));
     } catch {
-      setError("Could not save this image. Check your connection and try again.");
-    } finally {
-      setSaving(null);
+      attemptedImages.current.delete(image.url);
+
+      setStatuses((current) => ({
+        ...current,
+        [image.url]: "error",
+      }));
+
+      setErrors(
+        "Some images could not be saved to Gallery. You can retry them below.",
+      );
     }
   }
+
+  useEffect(() => {
+    for (const image of images) {
+      if (!attemptedImages.current.has(image.url)) {
+        void saveImage(image);
+      }
+    }
+  }, [images]);
 
   if (images.length === 0) {
     return (
@@ -69,7 +96,8 @@ export function ImagineImageActions({
             Generated images
           </h2>
           <p className="mt-1 text-xs text-slate-400">
-            Save the variations you want to keep in your private gallery.
+            Your generated images are automatically saved to your private
+            Gallery.
           </p>
         </div>
 
@@ -78,18 +106,14 @@ export function ImagineImageActions({
         </span>
       </div>
 
-      <div
-        className="grid grid-cols-2 gap-3 sm:grid-cols-3"
-        aria-live="polite"
-      >
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {images.map((image, index) => {
-          const isSaved = Boolean(saved[image.url]);
-          const isSaving = saving === image.url;
+          const status = statuses[image.url];
 
           return (
             <article
               key={image.url}
-              className="group relative isolate aspect-square overflow-hidden rounded-2xl border border-white/10 bg-[#0b1220] shadow-lg shadow-black/20 transition-all duration-300 hover:-translate-y-1 hover:border-cyan-400/30 hover:shadow-xl hover:shadow-cyan-950/20"
+              className="group relative isolate aspect-square overflow-hidden rounded-2xl border border-white/10 bg-[#0b1220] shadow-lg shadow-black/20"
             >
               <Image
                 src={image.url}
@@ -97,7 +121,7 @@ export function ImagineImageActions({
                 fill
                 sizes="(min-width: 640px) 240px, 45vw"
                 unoptimized
-                className="object-cover transition-transform duration-700 group-hover:scale-105"
+                className="object-cover"
               />
 
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/5 to-black/20" />
@@ -108,51 +132,41 @@ export function ImagineImageActions({
                 </span>
               </div>
 
-              {isSaved ? (
-                <div className="absolute inset-x-2 bottom-2">
+              <div className="absolute inset-x-2 bottom-2">
+                {status === "saved" ? (
                   <div className="flex min-h-10 items-center justify-center gap-2 rounded-xl border border-emerald-300/25 bg-emerald-400/15 px-3 py-2 text-xs font-semibold text-emerald-200 shadow-lg backdrop-blur-xl">
                     <span aria-hidden="true">✓</span>
-                    Saved to gallery
+                    Saved to Gallery
                   </div>
-                </div>
-              ) : (
-                <div className="absolute inset-x-2 bottom-2">
+                ) : status === "error" ? (
                   <button
                     type="button"
-                    onClick={() => void handleSave(image)}
-                    disabled={saving !== null}
-                    aria-label={
-                      isSaving
-                        ? `Saving variation ${index + 1}`
-                        : `Save variation ${index + 1} to gallery`
-                    }
-                    className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-black/55 px-3 py-2 text-xs font-semibold text-white shadow-lg backdrop-blur-xl transition-all hover:border-cyan-300/40 hover:bg-cyan-500/25 hover:text-cyan-100 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-black"
+                    onClick={() => void saveImage(image)}
+                    className="flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-red-300/25 bg-red-500/20 px-3 py-2 text-xs font-semibold text-red-100 shadow-lg backdrop-blur-xl hover:bg-red-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
                   >
-                    {isSaving ? (
-                      <>
-                        <span className="size-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-                        Saving…
-                      </>
-                    ) : (
-                      <>
-                        <span aria-hidden="true">↓</span>
-                        Save to gallery
-                      </>
-                    )}
+                    Retry saving
                   </button>
-                </div>
-              )}
+                ) : (
+                  <div
+                    role="status"
+                    className="flex min-h-10 items-center justify-center gap-2 rounded-xl border border-white/15 bg-black/55 px-3 py-2 text-xs font-semibold text-white shadow-lg backdrop-blur-xl"
+                  >
+                    <span className="size-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                    Saving to Gallery…
+                  </div>
+                )}
+              </div>
             </article>
           );
         })}
       </div>
 
-      {error ? (
+      {errors ? (
         <p
-          role="alert"
+          role="status"
           className="rounded-xl border border-red-400/20 bg-red-400/[0.07] px-4 py-3 text-xs leading-relaxed text-red-300"
         >
-          {error}
+          {errors}
         </p>
       ) : null}
     </section>

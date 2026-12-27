@@ -1,3 +1,4 @@
+
 import {
   getCloudflareImageConfig,
   isCloudflareImageConfigured,
@@ -7,6 +8,7 @@ const CLOUDFLARE_AI_ENDPOINT =
   "https://api.cloudflare.com/client/v4/accounts";
 
 const MAX_PROMPT_LENGTH = 800;
+const MAX_CHAT_PROMPT_LENGTH = 1800;
 const REQUEST_TIMEOUT_MS = 60_000;
 
 export class ImageGenerationError extends Error {
@@ -47,6 +49,14 @@ function buildPrompt(description: string): string {
   ].join(" ");
 
   return prompt.slice(0, MAX_PROMPT_LENGTH + 200);
+}
+
+/**
+ * Builds a general-purpose prompt for images requested in chat.
+ * Unlike character images, these prompts are not restricted to portraits.
+ */
+function buildChatImagePrompt(description: string): string {
+  return description.trim().slice(0, MAX_CHAT_PROMPT_LENGTH);
 }
 
 function getCloudflareErrorMessage(payload: CloudflareImageResponse): string {
@@ -149,6 +159,37 @@ async function generateOne(
   };
 }
 
+/**
+ * Generates one general-purpose image for a chat conversation.
+ */
+export async function generateChatImage(
+  description: string,
+): Promise<GeneratedImage> {
+  const config = getCloudflareImageConfig();
+
+  if (!config) {
+    throw new ImageGenerationError(
+      "Image generation is not configured yet.",
+      503,
+    );
+  }
+
+  const prompt = buildChatImagePrompt(description);
+
+  if (!prompt) {
+    throw new ImageGenerationError(
+      "Please provide a description for the image.",
+      502,
+    );
+  }
+
+  return generateOne(prompt, config);
+}
+
+/**
+ * Generates character portrait variations.
+ * Existing character image generation behavior is preserved.
+ */
 export async function generateCharacterImages(
   description: string,
   count = 4,

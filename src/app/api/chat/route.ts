@@ -1,4 +1,3 @@
-
 import { NextResponse, after } from "next/server";
 import { cookies } from "next/headers";
 
@@ -45,6 +44,10 @@ const GUEST_COOKIE = "fable_guest_session";
 const MAX_HISTORY_TURNS = 40;
 const MAX_CONTEXT_MEMORIES = 4;
 
+// Image messages are stored as assistant messages, but must never be
+// included in the character's normal AI conversation context.
+const CHAT_IMAGE_MARKER = "fable-image:";
+
 interface IncomingMessage {
   id: string;
   role: "user" | "assistant";
@@ -64,6 +67,16 @@ interface RetryState {
   removedMessageIds: string[];
   isOpeningGreeting: boolean;
   previousGreeting?: string;
+}
+
+function isChatImageMessage(message: {
+  role: "user" | "assistant";
+  content: string;
+}): boolean {
+  return (
+    message.role === "assistant" &&
+    message.content.startsWith(CHAT_IMAGE_MARKER)
+  );
 }
 
 function errorResponse(error: unknown) {
@@ -143,10 +156,12 @@ function toConversation(messages: IncomingMessage[]): Conversation {
 function toTurns(
   messages: { role: "user" | "assistant"; content: string }[],
 ): ConversationTurn[] {
-  return messages.map((message) => ({
-    role: message.role,
-    content: message.content,
-  }));
+  return messages
+    .filter((message) => !isChatImageMessage(message))
+    .map((message) => ({
+      role: message.role,
+      content: message.content,
+    }));
 }
 
 function normalizeMemoryContent(content: string): string {
@@ -206,7 +221,9 @@ function createGreetingInstruction(
 ): string {
   const configuredGreetings =
     greetings.length > 0
-      ? greetings.map((greeting, index) => `${index + 1}. ${greeting}`).join("\n")
+      ? greetings
+          .map((greeting, index) => `${index + 1}. ${greeting}`)
+          .join("\n")
       : "No configured greetings are available. Create a short, natural opening greeting that fits the character.";
 
   return [
@@ -316,7 +333,8 @@ function prepareRetry(
   const targetIndex = messages.findIndex(
     (item) =>
       item.id === retryMessageId &&
-      item.role === "assistant",
+      item.role === "assistant" &&
+      !isChatImageMessage(item),
   );
 
   if (targetIndex < 0) {
@@ -627,12 +645,13 @@ export async function POST(request: Request) {
         previousMessages = retryState.previousMessages;
         conversationToReplace = registeredConversation;
       } else {
-        previousMessages = registeredConversation?.messages.map((item) => ({
-          id: item.id,
-          role: item.role,
-          content: item.content,
-          createdAt: item.createdAt,
-        })) ?? [];
+        previousMessages =
+          registeredConversation?.messages.map((item) => ({
+            id: item.id,
+            role: item.role,
+            content: item.content,
+            createdAt: item.createdAt,
+          })) ?? [];
       }
 
       // Create/find the conversation before generating an opening greeting.
@@ -655,6 +674,7 @@ export async function POST(request: Request) {
       }
     }
 
+    // toTurns excludes image-marker messages from the AI context.
     previousTurns = toTurns(previousMessages);
 
     timing.mark("conversationLoadMs", stageStartedAt);
