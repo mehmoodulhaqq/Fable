@@ -154,6 +154,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
 
   const [galleryItems, setGalleryItems] = useState(items);
   const [selectedItem, setSelectedItem] = useState<GalleryItem | null>(null);
+  const [previewLoadedId, setPreviewLoadedId] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -396,6 +397,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                     type="button"
                     onClick={() => {
                       setOpenMenuId(null);
+                      setPreviewLoadedId(null);
                       setSelectedItem(item);
                     }}
                     aria-label="Preview saved image"
@@ -513,9 +515,11 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
               }}
             >
               <img
+                key={selectedItem.id}
                 src={selectedItem.imageUrl}
                 alt="Full-size saved generated image"
                 draggable={false}
+                onLoad={() => setPreviewLoadedId(selectedItem.id)}
                 style={{
                   display: "block",
                   width: "auto",
@@ -526,28 +530,30 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                 }}
               />
 
-              <div className="absolute right-2 top-2 z-10 flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={downloadingId === selectedItem.id}
-                  onClick={() => handleDownload(selectedItem)}
-                  aria-label="Download image"
-                  title="Download image"
-                  className="flex size-10 items-center justify-center rounded-full bg-white text-gray-900 shadow-md transition hover:bg-gray-100 disabled:cursor-wait disabled:opacity-50"
-                >
-                  <DownloadIcon />
-                </button>
+              {previewLoadedId === selectedItem.id && (
+                <div className="absolute right-2 top-2 z-10 flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={downloadingId === selectedItem.id}
+                    onClick={() => handleDownload(selectedItem)}
+                    aria-label="Download image"
+                    title="Download image"
+                    className="flex size-10 items-center justify-center rounded-full bg-white text-gray-900 shadow-md transition hover:bg-gray-100 disabled:cursor-wait disabled:opacity-50"
+                  >
+                    <DownloadIcon />
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => setSelectedItem(null)}
-                  aria-label="Close image preview"
-                  title="Close preview"
-                  className="flex size-10 items-center justify-center rounded-full bg-white text-gray-900 shadow-md transition hover:bg-gray-100"
-                >
-                  <CloseIcon />
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedItem(null)}
+                    aria-label="Close image preview"
+                    title="Close preview"
+                    className="flex size-10 items-center justify-center rounded-full bg-white text-gray-900 shadow-md transition hover:bg-gray-100"
+                  >
+                    <CloseIcon />
+                  </button>
+                </div>
+              )}
             </div>
           </div>,
           document.body,
