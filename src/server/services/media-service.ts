@@ -146,10 +146,7 @@ async function uploadImageBuffer(
       .createSignedUrl(path, SIGNED_URL_EXPIRY_SECONDS);
 
     if (signedUrlError || !data) {
-      console.error(
-        "Could not generate signed URL",
-        signedUrlError,
-      );
+      console.error("Could not generate signed URL", signedUrlError);
       throw new MediaError("Could not generate signed URL.", 503);
     }
 
@@ -164,59 +161,105 @@ async function uploadImageBuffer(
 }
 
 /**
- * Generates signed URLs for multiple private gallery images
- * in a single Storage request.
+ * Generates signed URLs for multiple private gallery images.
+ *
+ * Each input retains its corresponding output position.
+ * Missing or inaccessible images return undefined instead of
+ * causing an entire conversation to fail.
  */
 export async function generateSignedUrls(
   imagePaths: string[],
-): Promise<string[]> {
+): Promise<(string | undefined)[]> {
   if (imagePaths.length === 0) {
     return [];
   }
 
-  const normalizedPaths = imagePaths.map(getGalleryObjectPath);
-  const supabase = await createClient();
-
-  const { data, error } = await supabase.storage
-    .from(GALLERY_BUCKET)
-    .createSignedUrls(
-      normalizedPaths,
-      SIGNED_URL_EXPIRY_SECONDS,
-    );
-
-  if (error || !data) {
-    console.error("Could not generate gallery signed URLs", error);
-    throw new MediaError("Could not generate signed URLs.", 503);
-  }
-
-  const urlsByPath = new Map<string, string>();
-
-  for (const result of data) {
-    if (result.path && result.signedUrl) {
-      urlsByPath.set(result.path, result.signedUrl);
+  const normalizedPaths = imagePaths.map((path) => {
+    try {
+      return getGalleryObjectPath(path);
+    } catch (error) {
+      console.error("Invalid gallery image path", error);
+      return undefined;
     }
-  }
-
-  const signedUrls = normalizedPaths.map((path) =>
-    urlsByPath.get(path),
-  );
-
-  if (signedUrls.some((url) => !url)) {
-    console.error(
-      "Some gallery images could not receive signed URLs",
-      data.filter((result) => !result.path || !result.signedUrl),
-    );
-
-    throw new MediaError("Could not generate signed URLs.", 503);
-  }
-
-  return signedUrls.map((url) => {
-    if (!url) {
-      throw new MediaError("Could not generate signed URLs.", 503);
-    }
-
-    return url;
   });
+
+  const signedUrls: (string | undefined)[] =
+    normalizedPaths.map(() => undefined);
+
+  const validPaths = normalizedPaths
+    .map((path, index) => ({ path, index }))
+    .filter(
+      (item): item is { path: string; index: number } =>
+        typeof item.path === "string",
+    );
+
+  if (validPaths.length === 0) {
+    return signedUrls;
+  }
+
+  try {
+    const supabase = await createClient();
+
+    const { data, error } = await supabase.storage
+      .from(GALLERY_BUCKET)
+      .createSignedUrls(
+        validPaths.map((item) => item.path),
+        SIGNED_URL_EXPIRY_SECONDS,
+      );
+
+    if (error) {
+      console.error(
+        "Could not generate some gallery signed URLs",
+        error,
+      );
+    }
+
+    if (data) {
+      for (let i = 0; i < validPaths.length; i++) {
+        const result = data[i];
+
+        if (result?.signedUrl && !result.error) {
+          signedUrls[validPaths[i].index] = result.signedUrl;
+        }
+      }
+    }
+
+    // Retry failed images individually so one missing object
+    // does not prevent other images from receiving signed URLs.
+    await Promise.all(
+      validPaths.map(async ({ path, index }) => {
+        if (signedUrls[index]) {
+          return;
+        }
+
+        try {
+          const {
+            data: individualData,
+            error: individualError,
+          } = await supabase.storage
+            .from(GALLERY_BUCKET)
+            .createSignedUrl(path, SIGNED_URL_EXPIRY_SECONDS);
+
+          if (individualError || !individualData?.signedUrl) {
+            console.warn(
+              "Gallery image is unavailable",
+              path,
+              individualError,
+            );
+            return;
+          }
+
+          signedUrls[index] = individualData.signedUrl;
+        } catch (error) {
+          console.warn("Could not sign gallery image", path, error);
+        }
+      }),
+    );
+  } catch (error) {
+    console.error("Gallery signed URL generation failed", error);
+  }
+
+  return signedUrls;
 }
 
 export async function generateSignedUrl(

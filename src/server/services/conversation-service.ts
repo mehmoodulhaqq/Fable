@@ -155,7 +155,7 @@ export function countImagineRequests(
 
 /**
  * Generates fresh signed URLs for image messages.
- * The permanent object paths remain stored in the database.
+ * Unavailable images do not prevent conversations from loading.
  */
 async function attachImageUrls(
   messages: ConversationMessage[],
@@ -180,6 +180,10 @@ async function attachImageUrls(
 
     const imageUrl = signedUrls[imageIndex];
     imageIndex += 1;
+
+    if (!imageUrl) {
+      return message;
+    }
 
     return {
       ...message,

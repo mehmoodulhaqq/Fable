@@ -147,6 +147,7 @@ function GalleryImage({
     </>
   );
 }
+
 export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
   const router = useRouter();
   const menuRef = useRef<HTMLDivElement>(null);
@@ -431,7 +432,7 @@ export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
                   {openMenuId === item.id && (
                     <div
                       role="menu"
-                      className="absolute right-0 top-8 z-20 w-max min-w-[116px] overflow-hidden rounded-lg border border-white/15 bg-surface/95 p-1 shadow-xl shadow-black/20 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 sm:top-9 sm:min-w-[128px]"
+                      className="absolute right-0 top-8 z-20 w-max min-w-[116px] overflow-hidden rounded-lg border border-white/15 bg-surface/95 p-1 shadow-xl shadow-black/20 backdrop-blur-xl sm:top-9 sm:min-w-[128px]"
                     >
                       <button
                         type="button"
