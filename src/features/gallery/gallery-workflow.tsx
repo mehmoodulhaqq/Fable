@@ -135,7 +135,8 @@ function GalleryImage({
         alt={alt}
         fill
         sizes="(min-width: 1536px) 300px, (min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
-        unoptimized
+        quality={75}
+        loading="lazy"
         className={className}
         onLoad={() => {
           setLoaded(true);
@@ -146,7 +147,6 @@ function GalleryImage({
     </>
   );
 }
-
 export function GalleryWorkflow({ items }: { items: GalleryItem[] }) {
   const router = useRouter();
   const menuRef = useRef<HTMLDivElement>(null);
