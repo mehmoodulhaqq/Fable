@@ -1,5 +1,6 @@
 
 import { createServerClient } from "@supabase/ssr";
+import { connection } from "next/server";
 import { cookies } from "next/headers";
 import type { Database } from "@/types/database";
 
@@ -28,6 +29,8 @@ function getSupabaseConfig() {
 }
 
 export async function createClient(options: CreateClientOptions = {}) {
+  await connection();
+
   const cookieStore = await cookies();
   const { url, anonKey } = getSupabaseConfig();
 
