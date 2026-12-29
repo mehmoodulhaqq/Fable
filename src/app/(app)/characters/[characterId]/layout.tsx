@@ -1,4 +1,6 @@
+
 import type { ReactNode } from "react";
+import { connection } from "next/server";
 import { notFound } from "next/navigation";
 
 import { CharacterRouteShell } from "@/components/character-route-shell";
@@ -16,6 +18,8 @@ export default async function CharacterLayout({
   children,
   params,
 }: CharacterLayoutProps) {
+  await connection();
+
   const { characterId } = await params;
 
   const [character, user] = await Promise.all([
