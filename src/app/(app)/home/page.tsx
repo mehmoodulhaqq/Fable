@@ -1,6 +1,7 @@
 
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { CharacterCard } from "@/components/character-card";
 import { EmptyState } from "@/components/feedback-states";
@@ -18,9 +19,35 @@ export const metadata: Metadata = {
   title: "Home",
 };
 
-export default async function HomePage({
+function DiscoveryFallback() {
+  return (
+    <section
+      id="discover"
+      className="scroll-mt-24 space-y-6 sm:space-y-8 lg:space-y-10"
+    >
+      <header className="max-w-2xl">
+        <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.2em] text-primary sm:mb-3 sm:text-xs">
+          Character discovery
+        </p>
+
+        <h2 className="text-2xl font-bold tracking-tight sm:text-3xl lg:text-4xl">
+          Find someone interesting.
+        </h2>
+
+        <p className="mt-2 text-sm leading-6 text-muted sm:mt-3 sm:leading-7 sm:text-base">
+          Search, browse categories, and discover characters worth getting
+          to know.
+        </p>
+      </header>
+    </section>
+  );
+}
+
+async function HomeDiscovery({
   searchParams,
-}: PageProps<"/home">) {
+}: {
+  searchParams: PageProps<"/home">["searchParams"];
+}) {
   const params = await searchParams;
 
   const categoryParam =
@@ -29,8 +56,6 @@ export default async function HomePage({
   const sort: DiscoverySort =
     params.sort === "trending" ? "trending" : "latest";
 
-  // Without a category filter, both requests are independent.
-  // Start them together instead of waiting for categories first.
   const [categories, initialCharacters] = await Promise.all([
     getDiscoveryCategories(),
     categoryParam
@@ -42,15 +67,12 @@ export default async function HomePage({
     ? (categories.find((category) => category.id === categoryParam) ?? null)
     : null;
 
-  // A valid category must be resolved before its character query.
-  // Invalid category IDs fall back to the unfiltered discovery feed.
-  const characters =
-    activeCategory
-      ? await getDiscoveryCharacters({
-          categoryId: activeCategory.id,
-          sort,
-        })
-      : (initialCharacters ?? (await getDiscoveryCharacters({ sort })));
+  const characters = activeCategory
+    ? await getDiscoveryCharacters({
+        categoryId: activeCategory.id,
+        sort,
+      })
+    : (initialCharacters ?? (await getDiscoveryCharacters({ sort })));
 
   const title = activeCategory
     ? activeCategory.name
@@ -65,8 +87,104 @@ export default async function HomePage({
       : "Find fascinating personalities, explore different worlds, and create conversations that go wherever your imagination takes you.";
 
   return (
+    <section
+      id="discover"
+      className="scroll-mt-24 space-y-6 sm:space-y-8 lg:space-y-10"
+    >
+      <header className="max-w-2xl">
+        <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.2em] text-primary sm:mb-3 sm:text-xs">
+          Character discovery
+        </p>
+
+        <h2 className="text-2xl font-bold tracking-tight sm:text-3xl lg:text-4xl">
+          Find someone interesting.
+        </h2>
+
+        <p className="mt-2 text-sm leading-6 text-muted sm:mt-3 sm:leading-7 sm:text-base">
+          Search, browse categories, and discover characters worth getting
+          to know.
+        </p>
+      </header>
+
+      <div className="rounded-3xl border border-border/70 bg-surface/60 p-2.5 shadow-lg shadow-black/5 backdrop-blur-sm sm:p-5">
+        <DiscoverySearch
+          categories={categories}
+          activeCategory={activeCategory?.id ?? null}
+          sort={sort}
+        />
+      </div>
+
+      <div className="flex flex-col gap-3 border-b border-border/70 pb-4 sm:flex-row sm:items-end sm:justify-between sm:gap-4 sm:pb-5">
+        <div className="min-w-0">
+          <div className="mb-2 flex items-center gap-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary sm:text-xs">
+              {sort === "trending" ? "Popular right now" : "Explore"}
+            </span>
+          </div>
+
+          <h3 className="text-xl font-bold tracking-tight sm:text-2xl">
+            {title}
+          </h3>
+
+          <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted">
+            {description}
+          </p>
+        </div>
+
+        <div className="inline-flex w-fit shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-4 py-2 text-xs font-semibold text-muted">
+          <span className="text-foreground tabular-nums">
+            {characters.length}
+          </span>
+          {characters.length === 1 ? "character" : "characters"}
+        </div>
+      </div>
+
+      {characters.length > 0 ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 lg:gap-6 2xl:grid-cols-5">
+          {characters.map((character) => (
+            <CharacterCard
+              key={character.id}
+              id={character.id}
+              name={character.name}
+              tagline={character.tagline}
+              avatarUrl={character.avatarUrl}
+              chatCount={character.chatCount}
+              creatorName={character.creatorName}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="rounded-3xl border border-border/70 bg-surface/50 px-4 py-12 sm:px-8 sm:py-16">
+          <EmptyState
+            title="No characters found"
+            description={
+              activeCategory
+                ? "There aren't any public characters in this category yet. Try exploring another category."
+                : "There aren't any public characters to show here yet. Check back soon."
+            }
+            action={
+              activeCategory || sort === "trending" ? (
+                <Link
+                  href={ROUTES.home}
+                  className="inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-contrast shadow-md shadow-primary/15 transition-all hover:-translate-y-0.5 hover:brightness-110"
+                >
+                  Browse all characters
+                </Link>
+              ) : undefined
+            }
+          />
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default function HomePage({
+  searchParams,
+}: PageProps<"/home">) {
+  return (
     <main className="mx-auto w-full max-w-[1440px] space-y-7 px-3 pb-10 sm:space-y-10 sm:px-6 sm:pb-16 lg:space-y-14 lg:px-8">
-      {/* Hero */}
       <section className="relative isolate overflow-hidden rounded-[1.5rem] border border-border/70 bg-surface shadow-2xl shadow-black/10 sm:rounded-[2rem]">
         <div
           aria-hidden="true"
@@ -136,98 +254,9 @@ export default async function HomePage({
         </div>
       </section>
 
-      {/* Discovery */}
-      <section
-        id="discover"
-        className="scroll-mt-24 space-y-6 sm:space-y-8 lg:space-y-10"
-      >
-        <header className="max-w-2xl">
-          <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.2em] text-primary sm:mb-3 sm:text-xs">
-            Character discovery
-          </p>
-
-          <h2 className="text-2xl font-bold tracking-tight sm:text-3xl lg:text-4xl">
-            Find someone interesting.
-          </h2>
-
-          <p className="mt-2 text-sm leading-6 text-muted sm:mt-3 sm:leading-7 sm:text-base">
-            Search, browse categories, and discover characters worth getting
-            to know.
-          </p>
-        </header>
-
-        <div className="rounded-3xl border border-border/70 bg-surface/60 p-2.5 shadow-lg shadow-black/5 backdrop-blur-sm sm:p-5">
-          <DiscoverySearch
-            categories={categories}
-            activeCategory={activeCategory?.id ?? null}
-            sort={sort}
-          />
-        </div>
-
-        {/* Results heading */}
-        <div className="flex flex-col gap-3 border-b border-border/70 pb-4 sm:flex-row sm:items-end sm:justify-between sm:gap-4 sm:pb-5">
-          <div className="min-w-0">
-            <div className="mb-2 flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary sm:text-xs">
-                {sort === "trending" ? "Popular right now" : "Explore"}
-              </span>
-            </div>
-
-            <h3 className="text-xl font-bold tracking-tight sm:text-2xl">
-              {title}
-            </h3>
-
-            <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted">
-              {description}
-            </p>
-          </div>
-
-          <div className="inline-flex w-fit shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-4 py-2 text-xs font-semibold text-muted">
-            <span className="text-foreground tabular-nums">
-              {characters.length}
-            </span>
-            {characters.length === 1 ? "character" : "characters"}
-          </div>
-        </div>
-
-        {characters.length > 0 ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 lg:gap-6 2xl:grid-cols-5">
-            {characters.map((character) => (
-              <CharacterCard
-                key={character.id}
-                id={character.id}
-                name={character.name}
-                tagline={character.tagline}
-                avatarUrl={character.avatarUrl}
-                chatCount={character.chatCount}
-                creatorName={character.creatorName}
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="rounded-3xl border border-border/70 bg-surface/50 px-4 py-12 sm:px-8 sm:py-16">
-            <EmptyState
-              title="No characters found"
-              description={
-                activeCategory
-                  ? "There aren't any public characters in this category yet. Try exploring another category."
-                  : "There aren't any public characters to show here yet. Check back soon."
-              }
-              action={
-                activeCategory || sort === "trending" ? (
-                  <Link
-                    href={ROUTES.home}
-                    className="inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-contrast shadow-md shadow-primary/15 transition-all hover:-translate-y-0.5 hover:brightness-110"
-                  >
-                    Browse all characters
-                  </Link>
-                ) : undefined
-              }
-            />
-          </div>
-        )}
-      </section>
+      <Suspense fallback={<DiscoveryFallback />}>
+        <HomeDiscovery searchParams={searchParams} />
+      </Suspense>
     </main>
   );
 }
