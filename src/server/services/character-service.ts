@@ -1,4 +1,6 @@
 
+import { cache } from "react";
+
 import { INTEREST_IDS } from "@/lib/constants";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import { normalizeText } from "@/lib/validation";
@@ -263,95 +265,101 @@ export async function getCharacterForChat(
   };
 }
 
-export async function getCharacterProfile(
-  characterId: string,
-): Promise<CharacterProfile | null> {
-  if (!isSupabaseConfigured()) {
-    return null;
-  }
+/**
+ * Loads a character profile.
+ *
+ * React cache() deduplicates calls with the same characterId
+ * during the current server render.
+ */
+export const getCharacterProfile = cache(
+  async (characterId: string): Promise<CharacterProfile | null> => {
+    if (!isSupabaseConfigured()) {
+      return null;
+    }
 
-  const supabase = await createClient();
+    const supabase = await createClient();
 
-  const { data: character, error } = await supabase
-    .from("characters")
-    .select(profileColumns)
-    .eq("id", characterId)
-    .maybeSingle();
+    const { data: character, error } = await supabase
+      .from("characters")
+      .select(profileColumns)
+      .eq("id", characterId)
+      .maybeSingle();
 
-  if (error) {
-    console.error("Could not load a character", error);
-    return null;
-  }
+    if (error) {
+      console.error("Could not load a character", error);
+      return null;
+    }
 
-  if (!character) {
-    return null;
-  }
+    if (!character) {
+      return null;
+    }
 
-  const [linksResult, greetingsResult, creatorResult] = await Promise.all([
-    supabase
-      .from("character_categories")
-      .select("category_id")
-      .eq("character_id", characterId),
+    const [linksResult, greetingsResult, creatorResult] = await Promise.all([
+      supabase
+        .from("character_categories")
+        .select("category_id")
+        .eq("character_id", characterId),
 
-    supabase
-      .from("character_greetings")
-      .select("content")
-      .eq("character_id", characterId)
-      .order("sort_order", { ascending: true }),
+      supabase
+        .from("character_greetings")
+        .select("content")
+        .eq("character_id", characterId)
+        .order("sort_order", { ascending: true }),
 
-    character.creator_id
-      ? supabase
-          .from("profiles_public")
-          .select("display_name, username")
-          .eq("id", character.creator_id)
-          .maybeSingle()
-      : Promise.resolve({ data: null, error: null }),
-  ]);
+      character.creator_id
+        ? supabase
+            .from("profiles_public")
+            .select("display_name, username")
+            .eq("id", character.creator_id)
+            .maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+    ]);
 
-  if (linksResult.error) {
-    console.error("Could not load character categories", linksResult.error);
-  }
+    if (linksResult.error) {
+      console.error("Could not load character categories", linksResult.error);
+    }
 
-  if (greetingsResult.error) {
-    console.error("Could not load character greetings", greetingsResult.error);
-  }
+    if (greetingsResult.error) {
+      console.error("Could not load character greetings", greetingsResult.error);
+    }
 
-  if (creatorResult.error) {
-    console.error("Could not load character creator", creatorResult.error);
-  }
+    if (creatorResult.error) {
+      console.error("Could not load character creator", creatorResult.error);
+    }
 
-  const categoryIds = (linksResult.data ?? []).map(
-    (link) => link.category_id,
-  );
+    const categoryIds = (linksResult.data ?? []).map(
+      (link) => link.category_id,
+    );
 
-  let categories: CharacterCategory[] = [];
+    let categories: CharacterCategory[] = [];
 
-  try {
-    categories = await loadCategories(categoryIds);
-  } catch (error) {
-    console.error("Could not load categories", error);
-  }
+    try {
+      categories = await loadCategories(categoryIds);
+    } catch (error) {
+      console.error("Could not load categories", error);
+    }
 
-  const creator = creatorResult.data;
+    const creator = creatorResult.data;
 
-  return {
-    id: character.id,
-    name: character.name,
-    tagline: character.tagline,
-    description: character.description,
-    avatarUrl: character.avatar_url,
-    visibility: character.visibility,
-    chatCount: character.chat_count,
-    creatorId: character.creator_id,
-    creatorName: creator?.display_name || "Fable",
-    creatorUsername: creator?.username ?? null,
-    categories,
-    greetings: (greetingsResult.data ?? []).map(
-      (greeting) => greeting.content,
-    ),
-    createdAt: character.created_at,
-  };
-}
+    return {
+      id: character.id,
+      name: character.name,
+      tagline: character.tagline,
+      description: character.description,
+      avatarUrl: character.avatar_url,
+      visibility: character.visibility,
+      chatCount: character.chat_count,
+      creatorId: character.creator_id,
+      creatorName: creator?.display_name || "Fable",
+      creatorUsername: creator?.username ?? null,
+      categories,
+      greetings: (greetingsResult.data ?? []).map(
+        (greeting) => greeting.content,
+      ),
+      createdAt: character.created_at,
+    };
+  },
+);
 
 /**
  * Loads public characters sharing at least one category with the current
